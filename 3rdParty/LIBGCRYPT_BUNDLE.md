@@ -1,20 +1,48 @@
 # libgcrypt bundle — CryptoAPI notu
 
-`libgcryptbundle11241/bin/*.dll` ve `libgcryptbundle11241/lib/*.lib` **git'e commit edilmiyor**
-(`.gitignore`'daki genel `*.dll`/`*.lib` kuralları bu klasörü de kapsıyor). Bu dosyalar **yerel
-olarak indirilip/üretilmesi gereken** build artifact'lardır — bu repo'yu taze checkout eden
-herkesin, `CLibgcryptProvider`'ı kullanan bir MSVC projesini (AppBuilder, ...) x64 derlemeden
-önce bu adımları kendisi çalıştırması gerekir. Header'lar (`include/*.h`) ve `.def` dosyası
-commit'e giriyor, DLL/`.lib` girmiyor.
+x64 paketi `3rdParty/libgcryptbundle11241/` altındadır. Win32 paketi, aşağıdaki
+adımlarla `3rdParty/libgcryptbundle11241/Win32/` altında hazırlanır. Win32
+dosyaları Git dışında tutulur.
 
-## x64 only
+## Win32 (x86)
 
-Bu provider **yalnızca x64** için gerçek çalışıyor. Win32'de gerçek bir libgcrypt binary'si
-olmadığı için `CLibgcryptProvider` Win32 derlemesinde de var olur ama her metod, CNG'nin
-desteklemediği algoritmalar için yaptığı gibi dürüstçe "unsupported" döner — çökme yok, yanlış
-sonuç yok, sadece boş destek. Bir Win32 binary bulunursa `LibgcryptProvider.cpp`'nin başındaki
-`ARCH_X64`/`ARCH_WIN64` guard'ı ve `AppBuilder.vcxproj`'daki x64-only `ItemDefinitionGroup`'un
-Win32 kopyası eklenmesi yeterli.
+MSVC Win32 projeleri, MSYS2 MINGW32 paketlerinden libgcrypt 1.12.2-2 ve
+libgpg-error 1.60-1 kullanır. x64 paketi 1.12.4-1 olarak kalır.
+Win32 DLL'leri, başlık dosyaları ve import kitaplığı yerel olarak hazırlanır.
+
+Depo kökünde, MSVC Developer PowerShell içinde çalıştırın.
+
+```powershell
+$base = 'https://repo.msys2.org/mingw/mingw32'
+$work = 'Debug/libgcrypt-win32'
+$bundle = '3rdParty/libgcryptbundle11241/Win32'
+$packages = @{
+    'mingw-w64-i686-libgcrypt-1.12.2-2-any.pkg.tar.zst' = '87C928F2A4E3EB637F82DA60EACF7D5D374F57F03A1A66EFE7663BFDA76F0831'
+    'mingw-w64-i686-libgpg-error-1.60-1-any.pkg.tar.zst' = 'FCB1EEBD273E8F63EE1FAF1CE457B0BCD52D58C5AEBF583CE4AF386B5D6B648D'
+}
+New-Item -ItemType Directory -Force $work,"$bundle/bin","$bundle/include","$bundle/lib" | Out-Null
+foreach ($package in $packages.Keys) {
+    curl.exe -fLsS -o "$work/$package" "$base/$package"
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash "$work/$package").Hash -ne $packages[$package]) {
+        throw "Invalid download: $package"
+    }
+    tar.exe -xf "$work/$package" -C $work
+    if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $package" }
+}
+Copy-Item "$work/mingw32/bin/libgcrypt-20.dll","$work/mingw32/bin/libgpg-error-0.dll" "$bundle/bin"
+Copy-Item "$work/mingw32/include/gcrypt.h","$work/mingw32/include/gpg-error.h" "$bundle/include"
+$exports = dumpbin.exe /exports "$bundle/bin/libgcrypt-20.dll" | ForEach-Object {
+    if ($_ -match '^\s+\d+\s+[0-9a-f]+\s+[0-9a-f]{8}\s+(\S+)\s*$') { $Matches[1] }
+}
+if ($exports.Count -lt 100) { throw 'Invalid DLL export list' }
+@('LIBRARY libgcrypt-20.dll','EXPORTS') + $exports | Set-Content -Encoding ASCII "$bundle/lib/libgcrypt-20.def"
+lib.exe /nologo /machine:x86 "/def:$bundle/lib/libgcrypt-20.def" "/out:$bundle/lib/libgcrypt-20-msvc.lib"
+if ($LASTEXITCODE -ne 0) { throw 'Import library creation failed' }
+```
+
+Win32 için çözüm platformu olarak `x86` seçilir. AppBuilder, DllRunner ve
+LibRunner `-action run-tests` ile çalıştırıldığında Libgcrypt fabrika testlerinde
+`PASSED` sonuçları görülmelidir.
 
 ## Nereden indirilir
 

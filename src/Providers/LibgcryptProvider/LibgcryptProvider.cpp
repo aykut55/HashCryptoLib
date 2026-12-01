@@ -1,17 +1,7 @@
 #include "LibgcryptProvider.h"
 
-// The vendored libgcrypt bundle (3rdParty/libgcryptbundle11241) ships an x64 DLL plus an x64-only
-// MSVC import library; no Win32/x86 build of libgcrypt exists. Rules.md guarantees ARCH_X64/
-// ARCH_WIN64 (x64) and ARCH_X86/ARCH_WIN32 (Win32) are defined by every projects/msvc project, so
-// those are the primary switch; _WIN64 is only a fallback for a build that defines neither (e.g. a
-// standalone compile outside this repo's own project files). When this is 0, NOT ONE gcry_* call --
-// and not even gcrypt.h itself -- is compiled in, and every method below reports "unsupported"
-// (false, or 0 for the size queries), the same honest-unsupported convention CMicrosoftProvider
-// already uses for SIGNATURE_ED25519/KEYAGREEMENT_X25519.
-#if defined(ARCH_X64) || defined(ARCH_WIN64)
+#if defined(CRYPTOAPI_LIBGCRYPT_WIN32) || defined(ARCH_X64) || defined(ARCH_WIN64)
 #define CRYPTOAPI_LIBGCRYPT_AVAILABLE 1
-#elif defined(ARCH_X86) || defined(ARCH_WIN32)
-#define CRYPTOAPI_LIBGCRYPT_AVAILABLE 0
 #elif defined(_WIN64)
 #define CRYPTOAPI_LIBGCRYPT_AVAILABLE 1
 #else
@@ -2153,15 +2143,7 @@ bool CLibgcryptProvider::DeriveSharedSecret(const unsigned char* peerPublicKey, 
 
 #else // CRYPTOAPI_LIBGCRYPT_AVAILABLE
 
-// ================================================================================================
-// Win32 (ARCH_X86/ARCH_WIN32) build: no libgcrypt binary exists for x86, so nothing below touches
-// libgcrypt at all and every capability query / operation reports "unsupported" -- false, or 0 for
-// the size queries. CCryptoApi/the Factory then behave exactly as they already do for any other
-// provider/algorithm combination a provider does not implement (CMicrosoftProvider's
-// SIGNATURE_ED25519, CBotanProvider's LEGACY_*_ECB, and so on): cleanly rejected, never silently
-// wrong output. The class keeps the identical shape so Win32 and x64 share one header and one
-// registration path.
-// ================================================================================================
+// Builds without the libgcrypt dependency report unsupported operations.
 
 namespace CryptoApiNS
 {

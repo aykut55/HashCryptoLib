@@ -110,9 +110,7 @@
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- libgcrypt (CLibgcryptProvider, PROVIDER_LIBGCRYPT) is x64 ONLY; see AppBuilder.vcxproj's
-       identical block for the full rationale. Only the include path is needed here to compile
-       LibgcryptProvider.cpp; no lib/DLL is linked or copied by a static-library build. -->
+  <!-- The static library only needs the x64 libgcrypt headers at compile time. -->
   <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <ClCompile>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -266,7 +264,10 @@
     <ClCompile Include="..\..\..\src\Providers\BotanProvider\BotanProviderFactory.cpp" />
     <ClCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProvider.cpp" />
     <ClCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProviderFactory.cpp" />
-    <ClCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp" />
+    <ClCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp">
+      <AdditionalIncludeDirectories Condition="'$(Platform)'=='Win32'">$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(Platform)'=='Win32'">CRYPTOAPI_LIBGCRYPT_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProviderFactory.cpp" />
     <ClCompile Include="..\..\..\src\Pgp\PgpEngine.cpp" />
     <ClCompile Include="..\..\..\src\Pgp\PgpEngineWrapper.cpp" />

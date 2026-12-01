@@ -1300,6 +1300,8 @@ int runAllTests()
                     {
                         pCryptoApiTester->Run();
 
+                        pCryptoApiTester->RunLibgcryptProviderAllAlgorithmsTest();
+
                         pCryptoApiTester->RunEncryptDecryptFileTest();
 
                         pCryptoApiTester->RunEncryptDecryptStringTest();

@@ -2806,9 +2806,9 @@ int runAllTests()
         cryptoApiTester.RunBotanProviderAllAlgorithmsTest();
 
         cryptoApiTester.RunOpenSslProviderAllAlgorithmsTest();
+#endif
 
         cryptoApiTester.RunLibgcryptProviderAllAlgorithmsTest();
-#endif
 
 #if 0
         cryptoApiTester.RunEncodingUtilsTest();

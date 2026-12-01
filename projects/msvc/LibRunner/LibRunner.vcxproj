@@ -351,7 +351,20 @@ xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\python312.z
     <ClCompile Include="..\..\..\src\Cli\CommandLineParser.cpp" />
     <ClCompile Include="Main.cpp" />
   </ItemGroup>
-  <Import Project="..\PythonWin32.props" Condition="'$(Platform)'=='Win32'" />
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <Link>
+      <AdditionalLibraryDirectories>$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\lib;$(ProjectDir)..\..\..\3rdParty\scripts\python312\Win32\libs;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>libgcrypt-20-msvc.lib;python312.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <PostBuildEvent>
+      <Message>Copying the libgcrypt and Python runtimes next to the output executable</Message>
+      <Command>xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgcrypt-20.dll" "$(OutDir)"
+xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgpg-error-0.dll" "$(OutDir)"
+xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\Win32\bin\*.dll" "$(OutDir)"
+xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\Win32\bin\*.pyd" "$(OutDir)"
+xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\Win32\bin\python312.zip" "$(OutDir)"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

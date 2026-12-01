@@ -912,12 +912,7 @@ const char* HashAlgorithmName(HashAlgorithm algorithm)
 }
 // -----------------------------------------------------------------------------
 
-// True when PROVIDER_LIBGCRYPT has a real libgcrypt behind it on this build. The vendored bundle
-// (3rdParty/libgcryptbundle11241) is x64 only, so on a Win32 build CLibgcryptProvider compiles to an
-// all-unsupported stub and every Libgcrypt-specific test below SKIPs (returns NO_ERROR) instead of
-// FAILing -- the same convention RunPgpGnuPgInteropTest uses for an optional, machine-specific
-// dependency the repo's own build cannot provide. HASH_SHA256 is the probe because libgcrypt
-// supports it unconditionally whenever the library itself loaded and initialized.
+// Probe a mandatory hash to confirm the libgcrypt backend initialized.
 bool LibgcryptProviderAvailable(void)
 {
     std::unique_ptr<ICryptoProviderFactory> factory = CreateProviderFactory(PROVIDER_LIBGCRYPT);
@@ -3458,7 +3453,7 @@ int CCryptoApiTester::RunLibgcryptProviderEncryptDecryptFileTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderEncryptDecryptFileTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderEncryptDecryptFileTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -3566,7 +3561,7 @@ int CCryptoApiTester::RunLibgcryptProviderEncryptDecryptStringTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderEncryptDecryptStringTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderEncryptDecryptStringTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -3666,7 +3661,7 @@ int CCryptoApiTester::RunLibgcryptProviderEncryptDecryptBufferTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderEncryptDecryptBufferTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderEncryptDecryptBufferTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -3779,7 +3774,7 @@ int CCryptoApiTester::RunLibgcryptProviderEncryptDecryptBytesTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderEncryptDecryptBytesTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderEncryptDecryptBytesTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -4235,7 +4230,7 @@ int CCryptoApiTester::RunLibgcryptProviderAsymmetricTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderAsymmetricTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderAsymmetricTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -4773,7 +4768,7 @@ int CCryptoApiTester::RunLibgcryptProviderLegacyTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderLegacyTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderLegacyTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -6697,7 +6692,7 @@ int CCryptoApiTester::RunLibgcryptProviderHashTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderHashTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderHashTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -7282,7 +7277,7 @@ int CCryptoApiTester::RunLibgcryptProviderSignatureTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderSignatureTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderSignatureTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -7928,7 +7923,7 @@ int CCryptoApiTester::RunLibgcryptProviderKeyAgreementTest(void)
     {
         if (!LibgcryptProviderAvailable())
         {
-            std::cout << "RunLibgcryptProviderKeyAgreementTest: SKIPPED (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunLibgcryptProviderKeyAgreementTest: SKIPPED (libgcrypt backend unavailable)" << std::endl;
             return NO_ERROR;
         }
 
@@ -10983,7 +10978,7 @@ int CCryptoApiTester::RunAESTests(void)
         const bool gcryptAvailable = LibgcryptProviderAvailable();
         if (!gcryptAvailable)
         {
-            std::cout << "RunAESTests: SKIPPED [Libgcrypt/*] all 28 combinations (libgcrypt is x64 only; no x86 binary in the vendored bundle)" << std::endl;
+            std::cout << "RunAESTests: SKIPPED [Libgcrypt/*] all 28 combinations (libgcrypt backend unavailable)" << std::endl;
         }
         else
         {

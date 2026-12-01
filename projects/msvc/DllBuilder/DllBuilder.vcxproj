@@ -110,11 +110,7 @@
       <AdditionalOptions>/ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
-  <!-- libgcrypt (CLibgcryptProvider, PROVIDER_LIBGCRYPT) is x64 ONLY; see AppBuilder.vcxproj's
-       identical block for the full rationale (vendored MSVC-native import lib, no Win32 build
-       exists, LibgcryptProvider.cpp compiles to an all-unsupported stub on Win32 via its
-       ARCH_X64/ARCH_WIN64 guard). libgpg-error-0.dll is copied next to the DLL only because it's a
-       runtime dependency of libgcrypt-20.dll itself, not because this project links against it. -->
+  <!-- x64 libgcrypt uses the MSVC import library. libgpg-error is a runtime dependency. -->
   <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <ClCompile>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -290,7 +286,10 @@ call "$(ProjectDir)..\..\..\src\scripts\batch\rename_output.bat" "$(OutDir)" "$(
     <ClCompile Include="..\..\..\src\Providers\BotanProvider\BotanProviderFactory.cpp" />
     <ClCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProvider.cpp" />
     <ClCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProviderFactory.cpp" />
-    <ClCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp" />
+    <ClCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp">
+      <AdditionalIncludeDirectories Condition="'$(Platform)'=='Win32'">$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(Platform)'=='Win32'">CRYPTOAPI_LIBGCRYPT_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProviderFactory.cpp" />
     <ClCompile Include="..\..\..\src\Pgp\PgpEngine.cpp" />
     <ClCompile Include="..\..\..\src\Pgp\PgpEngineWrapper.cpp" />
@@ -321,6 +320,17 @@ call "$(ProjectDir)..\..\..\src\scripts\batch\rename_output.bat" "$(OutDir)" "$(
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <Link>
+      <AdditionalLibraryDirectories>$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>libgcrypt-20-msvc.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <PostBuildEvent>
+      <Message>Copying the libgcrypt runtime DLLs next to the output DLL</Message>
+      <Command>xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgcrypt-20.dll" "$(OutDir)"
+xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgpg-error-0.dll" "$(OutDir)"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
