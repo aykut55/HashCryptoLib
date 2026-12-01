@@ -620,9 +620,45 @@ public:
     int GetPacketListing( const unsigned char* inputBuffer, const int inputBufferSize,
                          const int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const override;
 
+    int SearchKeys(const char* keyserverUrl, int keyserverUrlSize, const char* query, int querySize,
+                   int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const override;
+    int GetOwnerTrust(const char* fingerprint, int fingerprintSize, PgpOwnerTrust* trust) const override;
+    int SetOwnerTrust(const char* fingerprint, int fingerprintSize, PgpOwnerTrust trust) override;
+    int ListOwnIdentities(int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const override;
+    int LoadOwnIdentity(const char* fingerprint, int fingerprintSize) override;
+
+    int CertifyPublicKey(const char* fingerprint, int fingerprintSize, bool localOnly,
+                         const char* password, int passwordSize) override;
+    int RevokePublicKeyCertification(const char* fingerprint, int fingerprintSize,
+                         const char* password, int passwordSize) override;
+
+    int SetTrustModel(PgpTrustModel model) override;
+    PgpTrustModel GetTrustModel(void) const override;
+    int SetTofuPolicy(const char* fingerprint, int fingerprintSize, PgpTofuPolicy policy) override;
+    int CheckTrustDatabase(void) override;
+    int GetKeyTrustRecords(const char* fingerprint, int fingerprintSize, bool checkCertifications,
+                           int capacity, char* output, int* outputSize) const override;
+
+    int GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize,
+                                const char* password, int passwordSize, unsigned int expirationSeconds) override;
+
+    int GenerateKeyPairWithRevoker(const char* userId, int userIdSize, const char* password, int passwordSize,
+                                   unsigned int expirationSeconds, const char* revokerFingerprint, int fingerprintSize) override;
+
+    int AddAdditionalDecryptionSubkey(const char* subkeyFingerprint, int fingerprintSize,
+                                      const char* password, int passwordSize) override;
+
+    int AddPhotoId(const char* jpegPath, const char* password, int passwordSize) override;
+
+    int GenerateDesignatedRevocation(const char* fingerprint, int fingerprintSize, const char* password, int passwordSize,
+                                     int capacity, char* output, int* outputSize) override;
+
 protected:
 
 private:
+
+    int runCertificationCommand(const char* command, const char* fingerprint, int fingerprintSize,
+                                const char* password, int passwordSize);
 
     // Windows/subprocess/gpg-CLI details are kept out of this header so callers never need
     // Windows.h or any gpg-specific include path; only PgpEngineWrapper.cpp does.

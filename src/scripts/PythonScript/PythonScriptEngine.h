@@ -16,9 +16,8 @@ class CScriptSshManagerDll;
 
 // Fourth scripting binding library over the same CScriptCryptoApi/CScriptPgpEngine/
 // CScriptPgpEngineWrapper facade layer the Lua/ChaiScript engines use -- see registerBindings() in
-// the .cpp for the exact binding list. pybind11 embeds a full CPython interpreter (x64 ONLY -- see
-// the ARCH_X64/ARCH_WIN64 guard at the top of the .cpp and 3rdParty/PYTHON_EMBED.md for exactly how
-// 3rdParty\scripts\python312 was vendored). Every class/enum-value/free-function crosses the C++/
+// the .cpp for the exact binding list. pybind11 embeds CPython on Win32 and x64 (see
+// 3rdParty/PYTHON_EMBED.md). Every class/enum-value/free-function crosses the C++/
 // script boundary through pybind11's own type_caster machinery: std::vector<unsigned char> converts
 // to/from a plain Python list of ints automatically (pybind11/stl.h's generic list_caster; verified
 // while writing this engine -- no ChaiScript-ByteVector-style extra registration turned out to be
@@ -64,9 +63,7 @@ public:
     // CScriptCryptoApi/CScriptPgpEngine/CScriptPgpEngineWrapper of its own (those wrap a LOCAL,
     // owned CCryptoApi/CPgpEngine/CPgpEngineWrapper -- a genuinely different type, see
     // ScriptCryptoApiDll.h's own header comment for why). The pointed-to instance's lifetime
-    // remains the caller's responsibility; this engine never constructs or destroys it. On a
-    // Win32 build (no CPython vendored) these are silent no-ops, matching every other method's
-    // own x64-only degradation convention above.
+    // remains the caller's responsibility; this engine never constructs or destroys it.
     void SetDllCryptoApi(CScriptCryptoApiDll* api);
 
     // Second, independently-named DLL-hosted ICryptoApi global ("cryptoApiBob") -- see

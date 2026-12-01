@@ -177,8 +177,6 @@
   <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <Link>
       <AdditionalLibraryDirectories>$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\lib;$(ProjectDir)..\..\..\3rdParty\scripts\python312\libs;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <!-- CPythonScriptEngine (see PythonScriptEngine.h/.cpp) embeds CPython via pybind11; x64
-           ONLY, same precedent as AppBuilder.vcxproj/DllRunner.vcxproj's own identical block. -->
       <AdditionalDependencies>libgcrypt-20-msvc.lib;python312.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <!-- PostBuildEvent's <Command> is a single project property, not batched %()-style item
@@ -345,13 +343,7 @@ xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\python312.z
     <ClCompile Include="..\..\..\src\Scripts\ChaiScript\ChaiScriptEngine.cpp">
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
-    <!-- pybind11's py::class_/py::init<>()/py::enum_ registration is template-heavy the same way
-         sol2's/LuaBridge's/ChaiScript's is; /bigobj for the same reason. Compiled on ALL 4
-         configurations (Rules.md requires every configuration to build) but only does real work on
-         x64 (see the ARCH_X64/ARCH_WIN64 guard at the top of PythonScriptEngine.cpp). Python/
-         pybind11 include paths are added here rather than project-wide for the same reason
-         AppBuilder.vcxproj/DllRunner.vcxproj's own identical entry documents (pybind11/Python.h
-         must never be visible to any other translation unit). -->
+    <!-- Keep CPython and pybind11 headers private to the Python engine. -->
     <ClCompile Include="..\..\..\src\Scripts\PythonScript\PythonScriptEngine.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\..\3rdParty\scripts\pybind11310\include;$(ProjectDir)..\..\..\3rdParty\scripts\python312\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
@@ -359,6 +351,7 @@ xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\python312.z
     <ClCompile Include="..\..\..\src\Cli\CommandLineParser.cpp" />
     <ClCompile Include="Main.cpp" />
   </ItemGroup>
+  <Import Project="..\PythonWin32.props" Condition="'$(Platform)'=='Win32'" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

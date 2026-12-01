@@ -85,6 +85,7 @@ std::vector<std::string> getUtf8CommandLineArgs()
 }
 // -----------------------------------------------------------------------------
 
+
 // Phase 4 of the AppRunner CLI harness plan: LibRunner gets the IDENTICAL action set AppBuilder/
 // DllRunner's own Main.cpp implement, dispatching through the static-lib-linked CCryptoApi/
 // CPgpEngine directly (same in-process calling convention as AppBuilder, just linked from
@@ -442,6 +443,45 @@ int runCliActionPgpReceiveKey(const CryptoApiNS::CCommandLineParser& parser)
         return 1;
     }
     std::cout << "OK, received " << keyId << " from " << keyserver << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSearchKey(const CryptoApiNS::CCommandLineParser& parser)
+{
+    const std::string query = parser.GetString("query", "");
+    if (query.empty())
+    {
+        std::cerr << "pgp-search-key requires -query TEXT" << std::endl;
+        return 1;
+    }
+    CryptoApiNS::CPgpEngineWrapper wrapper;
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, wrapper, keyHome))
+    {
+        return 6;
+    }
+    const std::string keyserver = parser.GetString("keyserver", "hkps://keys.openpgp.org");
+    std::vector<char> results(4096);
+    int length = 0;
+    auto search = [&]()
+    {
+        return wrapper.SearchKeys(keyserver.c_str(), static_cast<int>(keyserver.size()),
+                                  query.c_str(), static_cast<int>(query.size()),
+                                  static_cast<int>(results.size()), results.data(), &length);
+    };
+    int status = search();
+    if (status == CryptoApiNS::BUFFER_TOO_SMALL)
+    {
+        results.resize(length);
+        status = search();
+    }
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SearchKeys failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout.write(results.data(), length);
     return 0;
 }
 // -----------------------------------------------------------------------------
@@ -1092,6 +1132,7 @@ int runCliActionListActions(void)
         "  pgp-fingerprint         [-keyhome DIR]                       (tam 40 hex karakterlik RFC4880 fingerprint)\n"
         "  pgp-list-packets        [-keyhome DIR] -input TEXT/ARMORED    (gpg --list-packets tarzi tam paket dokumu, envelope-only)\n"
         "  pgp-send-key            [-keyhome DIR] [-keyserver URL]       (kendi public key'i keyserver'a yukler)\n"
+        "  pgp-search-key          [-keyhome DIR] [-keyserver URL] -query TEXT\n"
         "  pgp-recv-key            [-keyhome DIR] [-keyserver URL] -keyid ID  (keyserver'dan public key indirir/import eder)\n"
         "  pgp-refresh-keys        [-keyhome DIR] [-keyserver URL]       (keyring'deki tum anahtarlari keyserver'dan tazeler)\n"
         "  pgp-encrypt             [-keyhome DIR] [-cipher NAME] -password X -input TEXT\n"
@@ -1170,6 +1211,10 @@ int runCliAction(const CryptoApiNS::CCommandLineParser& parser)
     if (action == "pgp-list-packets")
     {
         return runCliActionPgpListPackets(parser);
+    }
+    if (action == "pgp-search-key")
+    {
+        return runCliActionPgpSearchKey(parser);
     }
     if (action == "pgp-send-key")
     {
@@ -1262,7 +1307,7 @@ int runCliAction(const CryptoApiNS::CCommandLineParser& parser)
 
     std::cerr << "Unknown or missing -action. Supported actions: version, hash, encrypt-string, "
                  "decrypt-string, pgp-roundtrip, pgp-check, pgp-gen-key, pgp-list-keys, "
-                 "pgp-export-key, pgp-fingerprint, pgp-list-packets, pgp-send-key, pgp-recv-key, "
+                 "pgp-export-key, pgp-fingerprint, pgp-list-packets, pgp-send-key, pgp-search-key, pgp-recv-key, "
                  "pgp-refresh-keys, pgp-encrypt, pgp-decrypt, pgp-sign, pgp-verify, "
                  "pgp-sign-encrypt, pgp-decrypt-verify, pgp-add-uid, pgp-revoke-uid, "
                  "pgp-set-primary-uid, pgp-add-key, pgp-set-expire, pgp-change-password, "

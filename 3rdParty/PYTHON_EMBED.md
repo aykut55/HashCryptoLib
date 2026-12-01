@@ -8,15 +8,33 @@ build artifact değil, doğrudan CPython kaynak ağacından kopyalanmış sabit 
 `3rdParty/scripts/pybind11310/` (header-only) tamamen commit'e giriyor, hiçbir dosyası
 gitignore'da değil.
 
-## x64 only
+## Windows mimarileri
 
-`CPythonScriptEngine` **yalnızca x64** için gerçek çalışıyor. python.org'un Windows embeddable
-paketi yalnızca amd64 binary'leri yayınlıyor, Win32/x86 build'i yok. Win32 derlemesinde de
-`CPythonScriptEngine` var olur ama `PythonScriptEngine.cpp`'nin başındaki `ARCH_X64`/`ARCH_WIN64`
-guard'ı (`LibgcryptProvider.cpp`'nin kendi guard'ıyla birebir aynı desen) yüzünden hiçbir
-pybind11/Python header'ı derlemeye girmez — `RunFile`/`RunString` `NOT_IMPLEMENTED` fırlatır,
-`GetGlobalBool`/`GetGlobalInt`/`GetGlobalString` sırasıyla `false`/`0`/boş string döner. Çökme yok,
-yanlış sonuç yok, sadece dürüst "desteklenmiyor".
+AppBuilder, DllRunner ve LibRunner, Win32 ve x64 üzerinde CPython 3.12.10 kullanır.
+Debug ve Release aynı mimarinin aynı embeddable paketini kullanır. Başlık dosyaları ortaktır.
+
+| MSVC platformu | Çalışma zamanı | Import kitaplığı |
+|---|---|---|
+| x64 | `3rdParty/scripts/python312/bin/` | `3rdParty/scripts/python312/libs/python312.lib` |
+| Win32 | `3rdParty/scripts/python312/Win32/bin/` | `3rdParty/scripts/python312/Win32/libs/python312.lib` |
+
+Win32 paketi için aşağıdaki komutları depo kökünde, MSVC Developer PowerShell oturumunda çalıştırın.
+[CPython 3.12.10 sürüm sayfası](https://www.python.org/downloads/release/python-31210/)
+
+```powershell
+$archive = "$env:TEMP\python-3.12.10-embed-win32.zip"
+curl.exe --fail --location --output $archive https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-win32.zip
+if ((Get-FileHash $archive -Algorithm MD5).Hash -ne '93BEB9042BE23D7B5CD528FA15E8FEA7') { throw 'Unexpected CPython archive checksum' }
+$runtime = '3rdParty/scripts/python312/Win32'
+Expand-Archive -LiteralPath $archive -DestinationPath "$runtime/bin" -Force
+New-Item -ItemType Directory -Path "$runtime/libs" -Force | Out-Null
+& "$runtime/bin/python.exe" 3rdParty/make-python-win32-def.py
+lib.exe /nologo /machine:x86 "/def:$runtime/libs/python312.def" "/out:$runtime/libs/python312.lib"
+```
+
+MSVC üç çalıştırıcının çıktı klasörüne ilgili mimarinin DLL, PYD ve `python312.zip` dosyalarını
+kopyalar. Win32 çalışma zamanı ve import kitaplığı mevcut üçüncü taraf ikili dosya politikası
+uyarınca Git dışında tutulur.
 
 ## Kullanılan sürümler
 
@@ -101,7 +119,7 @@ düz include/lib path'leri. `dumpbin`+`lib.exe` yöntemi zaten bu repo'da libgcr
 kanıtlanmış, aynı iki araca (MSVC toolchain'in kendi parçaları, ekstra bağımlılık yok) ihtiyaç
 duyan bir yöntem olduğu için tekrarlandı.
 
-## Yeniden kurulum adımları (özet)
+## x64 yeniden kurulum adımları
 
 1. pybind11 zip'ini indirip aç, `include/pybind11` -> `3rdParty/scripts/pybind11310/include/pybind11`.
 2. Embeddable zip'i indirip aç, tüm içeriği -> `3rdParty/scripts/python312/bin/`.
@@ -112,12 +130,8 @@ duyan bir yöntem olduğu için tekrarlandı.
 
 ## Doğrulama
 
-Değişiklikten sonra en az şunu derleyip çalıştırın:
-
-```bat
-msbuild projects\msvc\AppBuilder\AppBuilder.vcxproj /p:Configuration=Release /p:Platform=x64
-```
-
-Çıktı klasöründe `python312.zip`, `python312.dll` ve `*.pyd` dosyalarının `AppBuilder.exe` ile aynı
-klasöre kopyalandığını, ve `RunPythonScript*Test` metotlarının (10 tanesi) hepsinin `PASSED`
-yazdığını doğrulayın.
+Çözümdeki `x86` platformu, C++ projelerindeki `Win32` platformuna karşılık gelir.
+Debug ve Release için `projects/msvc/All/All.sln` çözümünü bu platformla derleyin.
+Çıktı klasöründeki AppBuilder, DllRunner ve LibRunner'ı `-action run-tests` ile
+çalıştırın ve Python senaryolarının sonuçlarını inceleyin. Gerçek SSH senaryoları
+yerel SSH test sunucusunu gerektirir.

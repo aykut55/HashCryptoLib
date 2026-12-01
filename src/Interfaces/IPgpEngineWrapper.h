@@ -1,7 +1,7 @@
 #ifndef CRYPTOAPI_IPGP_ENGINE_WRAPPER_H
 #define CRYPTOAPI_IPGP_ENGINE_WRAPPER_H
 
-#include "Definitions/Definitions.h"
+#include "Interfaces/IPgpEngine.h"
 
 namespace CryptoApiNS
 {
@@ -21,6 +21,38 @@ enum PgpCompressionAlgorithm
     PGP_COMPRESSION_ALGORITHM_ZIP   = 1,
     PGP_COMPRESSION_ALGORITHM_ZLIB  = 2,
     PGP_COMPRESSION_ALGORITHM_BZIP2 = 3
+};
+
+enum PgpOwnerTrust
+{
+    PGP_OWNERTRUST_UNKNOWN = 0,
+    PGP_OWNERTRUST_EXPIRED = 1,
+    PGP_OWNERTRUST_UNDEFINED = 2,
+    PGP_OWNERTRUST_NEVER = 3,
+    PGP_OWNERTRUST_MARGINAL = 4,
+    PGP_OWNERTRUST_FULL = 5,
+    PGP_OWNERTRUST_ULTIMATE = 6
+};
+
+enum class PgpTrustModel
+{
+    Default,
+    Auto,
+    Pgp,
+    Classic,
+    Tofu,
+    TofuPgp,
+    Direct,
+    Always
+};
+
+enum class PgpTofuPolicy
+{
+    Auto,
+    Good,
+    Unknown,
+    Bad,
+    Ask
 };
 
 // Pure-virtual mirror of CPgpEngineWrapper's instance methods (see Pgp/PgpEngineWrapper.h for the
@@ -291,6 +323,65 @@ public:
     // human-readable dump instead. Read-only/envelope-only, same as those methods.
     virtual int GetPacketListing( const unsigned char* inputBuffer, const int inputBufferSize,
                                  const int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const = 0;
+
+    // Search an HKP(S) server without importing keys. Returns GnuPG's machine-readable
+    // info/pub/uid records (including info:1:0 for a successful empty response).
+    // Output is length-delimited. A capacity retry issues another search request.
+    virtual int SearchKeys(const char* keyserverUrl, int keyserverUrlSize, const char* query, int querySize,
+                           int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const = 0;
+
+    // GnuPG ownertrust in the current home directory, addressed by a full 40-hex fingerprint.
+    // An absent entry reads as UNKNOWN. Set accepts UNDEFINED through ULTIMATE and preserves
+    // trustdb flags such as the disabled bit.
+    virtual int GetOwnerTrust(const char* fingerprint, int fingerprintSize, PgpOwnerTrust* trust) const = 0;
+    virtual int SetOwnerTrust(const char* fingerprint, int fingerprintSize, PgpOwnerTrust trust) = 0;
+
+    // Lists primary secret-key fingerprints, one per line, using length-delimited output.
+    // A successful empty keyring returns zero bytes. Subkey fingerprints are excluded.
+    virtual int ListOwnIdentities(int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const = 0;
+
+    // Selects the primary secret key with this exact 40-hex fingerprint in the current home.
+    // On failure the previous selection remains active. Secret key export still requires generation.
+    virtual int LoadOwnIdentity(const char* fingerprint, int fingerprintSize) = 0;
+
+    // Certifies useful user IDs on the verified primary fingerprint using the active identity.
+    // Local certifications stay in the GnuPG keyring during ordinary public-key export.
+    virtual int CertifyPublicKey(const char* fingerprint, int fingerprintSize, bool localOnly,
+                                 const char* password, int passwordSize) = 0;
+    // Revokes certifications issued by the active identity on this primary fingerprint.
+    virtual int RevokePublicKeyCertification(const char* fingerprint, int fingerprintSize,
+                                 const char* password, int passwordSize) = 0;
+
+    // Per instance. Default keeps legacy encryption behavior and uses GnuPG defaults for inspection.
+    virtual int SetTrustModel(PgpTrustModel model) = 0;
+    virtual PgpTrustModel GetTrustModel(void) const = 0;
+    // Sets the policy for all TOFU bindings of a local primary fingerprint.
+    virtual int SetTofuPolicy(const char* fingerprint, int fingerprintSize, PgpTofuPolicy policy) = 0;
+    // Recalculates the GnuPG Web of Trust in the current home.
+    virtual int CheckTrustDatabase(void) = 0;
+    // GnuPG colon records include key/UID validity and available TOFU data.
+    // When requested, sig/rev records include GnuPG certification check results.
+    // Output length excludes a NUL terminator.
+    virtual int GetKeyTrustRecords(const char* fingerprint, int fingerprintSize, bool checkCertifications,
+                           int capacity, char* output, int* outputSize) const = 0;
+
+    virtual int GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize,
+                                const char* password, int passwordSize, unsigned int expirationSeconds) = 0;
+
+    // Generates an RSA identity with an explicitly designated public revoker.
+    virtual int GenerateKeyPairWithRevoker(const char* userId, int userIdSize, const char* password, int passwordSize,
+                                   unsigned int expirationSeconds, const char* revokerFingerprint, int fingerprintSize) = 0;
+
+    // Adds the specified external encryption subkey to the active key as an additional decryption recipient.
+    virtual int AddAdditionalDecryptionSubkey(const char* subkeyFingerprint, int fingerprintSize,
+                                      const char* password, int passwordSize) = 0;
+
+    // Adds a signed JPEG photo ID to the active identity using a UTF-8 file path.
+    virtual int AddPhotoId(const char* jpegPath, const char* password, int passwordSize) = 0;
+
+    // Produces an armored revocation certificate using the active designated revoker.
+    virtual int GenerateDesignatedRevocation(const char* fingerprint, int fingerprintSize, const char* password, int passwordSize,
+                                     int capacity, char* output, int* outputSize) = 0;
 
 protected:
 

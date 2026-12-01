@@ -61,3 +61,11 @@ ve CLI davranışı henüz uygulanmamıştır.
 altında, ortak çekirdek ise `src/core` altında oluşturulacaktır. `DllBuilder` ve
 `LibBuilder` aynı ortak kaynaklardan DLL ve gerçek statik LIB üretecek;
 runner'lar kriptografi işlemlerini yeniden uygulamayacaktır.
+
+
+## Local HKP regression fixture
+
+Run `python projects/msvc/tests/hkp_fixture.py <scratch-directory>` in a separate terminal.
+Set `CRYPTOAPI_TEST_HKP_URL` to the loopback URL printed by the fixture before running
+`-action run-tests`. The fixture requires `gpg` on PATH. Key uploads stay in its in-memory
+store, and the SDK test exercises search, send, receive and refresh through both PGP engines.

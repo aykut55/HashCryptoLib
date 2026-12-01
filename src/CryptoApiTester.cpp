@@ -96,16 +96,8 @@ bool ReadTesterFile(const char* path, std::vector<unsigned char>& data)
 }
 // -----------------------------------------------------------------------------
 
-// Every RunPgpGnuPg*InteropTest below used to pass gpg.exe a FIXED, relative --homedir name (e.g.
-// "cryptoapi_pgp_gnupg_home") -- unlike CPgpEngineWrapper::Impl's own tests, which already use a
-// PID+tick-unique %TEMP% path (see PgpEngineWrapper.cpp's constructor). Since AppBuilder/DllRunner/
-// LibRunner all run from the same solution output folder (same cwd), a leftover gpg-agent.exe from
-// a PRIOR run/process sharing that same fixed name can hold a stale socket bound to it, making a
-// fresh "gpg --import" succeed at importing the key but still return rc=2 from the agent handshake
-// -- a real, previously-diagnosed nondeterministic failure (see GNUPG_INTEROP_FAILURE_ANALYSIS.md
-// at the repo root). Fixed by giving every one of these tests the same uniqueness CPgpEngineWrapper
-// itself already relies on, so no two runs/processes/tests can ever collide on the same homedir.
-std::string GenerateUniqueGnuPgHomeDir(const char* prefix)
+// Keep each test home unique and short enough for the Windows gpg-agent socket paths.
+std::string GenerateUniqueGnuPgHomeDir(void)
 {
     static unsigned int counter = 0;
     ++counter;
@@ -119,7 +111,7 @@ std::string GenerateUniqueGnuPgHomeDir(const char* prefix)
     }
 
     std::ostringstream nameStream;
-    nameStream << prefix << "_" << GetCurrentProcessId() << "_" << GetTickCount64() << "_" << counter;
+    nameStream << "g" << std::hex << GetCurrentProcessId() << "-" << GetTickCount64() << "-" << counter;
     const std::string homeDir = base + nameStream.str();
 
     std::error_code creationError;
@@ -14300,9 +14292,74 @@ int CCryptoApiTester::RunPgpEncryptAndSignTest(void)
             return UNEXPECTED_ERROR;
         }
 
+        const int bobPasswordSize = static_cast<int>(std::strlen(bobPassword));
+        const int messageSize = static_cast<int>(std::strlen(message));
+        // The small fixture, including its RSA recipient and signature packets, fits in 4 KiB.
+        std::vector<unsigned char> signedCiphertext(4096);
+        int signedCiphertextSize = 0;
+        status = alice.EncryptAndSignBuffer(alicePassword, static_cast<int>(std::strlen(alicePassword)),
+                                            reinterpret_cast<const unsigned char*>(message), messageSize,
+                                            static_cast<int>(signedCiphertext.size()), signedCiphertext.data(), &signedCiphertextSize);
+        if (status != NO_ERROR || signedCiphertextSize <= 0)
+        {
+            std::cout << "RunPgpEncryptAndSignTest: FAILED to generate signed file fixture, status=" << status << std::endl;
+            return status == NO_ERROR ? UNEXPECTED_ERROR : status;
+        }
+        signedCiphertext.resize(static_cast<std::size_t>(signedCiphertextSize));
+
+        struct FileFixture
+        {
+            std::string directory;
+            std::string encrypted;
+            std::string decrypted;
+
+            ~FileFixture()
+            {
+                std::error_code error;
+                std::filesystem::remove(encrypted, error);
+                std::filesystem::remove(decrypted, error);
+                std::filesystem::remove(directory, error);
+            }
+        };
+        const std::string directory = GenerateUniqueGnuPgHomeDir();
+        const FileFixture files{directory, directory + "\\signed.pgp", directory + "\\decrypted.bin"};
+
+        if (!WriteTesterFile(files.encrypted.c_str(), signedCiphertext))
+        {
+            return FILE_IO_ERROR;
+        }
+        status = bob.DecryptFile(bobPassword, bobPasswordSize, files.encrypted.c_str(), files.decrypted.c_str(), nullptr, nullptr);
+        std::vector<unsigned char> filePlaintext;
+        if (status != NO_ERROR || !ReadTesterFile(files.decrypted.c_str(), filePlaintext) ||
+            std::string(filePlaintext.begin(), filePlaintext.end()) != message)
+        {
+            std::cout << "RunPgpEncryptAndSignTest: FAILED signed DecryptFile round trip, status=" << status << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+
+        std::error_code fileError;
+        if (!std::filesystem::remove(files.decrypted, fileError))
+        {
+            return FILE_IO_ERROR;
+        }
+        // Flip the last encrypted integrity digest byte after a successful round trip.
+        signedCiphertext.back() ^= 1;
+        if (!WriteTesterFile(files.encrypted.c_str(), signedCiphertext))
+        {
+            return FILE_IO_ERROR;
+        }
+        status = bob.DecryptFile(bobPassword, bobPasswordSize, files.encrypted.c_str(), files.decrypted.c_str(), nullptr, nullptr);
+        const bool outputExists = std::filesystem::exists(files.decrypted, fileError);
+        if (status != INVALID_DATA || outputExists || fileError)
+        {
+            std::cout << "RunPgpEncryptAndSignTest: FAILED corrupted signed DecryptFile, status=" << status
+                      << ", output exists=" << outputExists << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+
         std::cout << "RunPgpEncryptAndSignTest: PASSED combined sign+encrypt(" << actualArmoredSize
                    << " bytes) verified, plain-encrypted-only message correctly rejected by DecryptAndVerify, "
-                      "plain DecryptStringArmored still works on the combined message" << std::endl;
+                      "signed DecryptFile round trip and rejection without output after corruption" << std::endl;
         return NO_ERROR;
     }
     catch (...)
@@ -14516,61 +14573,106 @@ int CCryptoApiTester::RunPgpWrapperKeyserverTest(void)
 {
     try
     {
-        CPgpEngineWrapper alice;
-        if (!alice.IsGnuPgAvailable())
+        CPgpEngineWrapper sender;
+        if (!sender.IsGnuPgAvailable())
         {
             std::cout << "RunPgpWrapperKeyserverTest: SKIPPED (GnuPG not found)" << std::endl;
             return NO_ERROR;
         }
-
-        const char* aliceUserId = "Alice <alice-keyserver-test@example.com>";
-        const char* alicePassword = "alice-password-1";
-        int status = alice.GenerateKeyPair(aliceUserId, static_cast<int>(std::strlen(aliceUserId)), alicePassword, static_cast<int>(std::strlen(alicePassword)));
-        if (status != NO_ERROR)
+        char endpoint[128]{};
+        const DWORD endpointLength = GetEnvironmentVariableA("CRYPTOAPI_TEST_HKP_URL", endpoint, sizeof(endpoint));
+        if (endpointLength == 0)
         {
-            std::cout << "RunPgpWrapperKeyserverTest: FAILED alice GenerateKeyPair status=" << status << std::endl;
-            return status;
-        }
-
-        const char* keyserverUrl = "hkps://keys.openpgp.org";
-        status = alice.SendKey(keyserverUrl, static_cast<int>(std::strlen(keyserverUrl)));
-        if (status != NO_ERROR)
-        {
-            std::cout << "RunPgpWrapperKeyserverTest: SKIPPED (NOT a pass -- real keyserver round trip not exercised) "
-                          "network/keyserver unavailable, SendKey status=" << status << std::endl;
+            std::cout << "RunPgpWrapperKeyserverTest: SKIPPED (local HKP fixture unavailable)" << std::endl;
             return NO_ERROR;
         }
-
-        // ReceiveKey/RefreshKeys on THIS SAME freshly-generated, never-verified identity are
-        // expected to FAIL with keys.openpgp.org's own real "no user ID" response (that server
-        // strips a key's User ID until the uploader verifies ownership by email -- confirmed
-        // directly against bare gpg.exe while building this feature, not assumed). A genuinely
-        // unexpected success here would mean the server's policy changed or a real bug hides
-        // behind an accidental pass, so it is checked explicitly rather than ignored.
-        char aliceKeyIdBuffer[17];
-        alice.GetKeyId(aliceKeyIdBuffer, 17);
-        const std::string aliceKeyId(aliceKeyIdBuffer);
-
-        const int receiveStatus = alice.ReceiveKey( keyserverUrl, static_cast<int>(std::strlen(keyserverUrl)),
-                                                    aliceKeyId.c_str(), static_cast<int>(aliceKeyId.size()));
-        if (receiveStatus == NO_ERROR)
+        constexpr char prefix[] = "hkp://127.0.0.1:";
+        if (endpointLength >= sizeof(endpoint) || endpointLength < sizeof(prefix) ||
+            std::memcmp(endpoint, prefix, sizeof(prefix) - 1) != 0 ||
+            !std::all_of(endpoint + sizeof(prefix) - 1, endpoint + endpointLength,
+                         [](char c) { return c >= '0' && c <= '9'; }))
         {
-            std::cout << "RunPgpWrapperKeyserverTest: PASSED SendKey succeeded; ReceiveKey unexpectedly also "
-                          "succeeded (server policy may have changed, or the key already had a verified UID)" << std::endl;
-            return NO_ERROR;
+            std::cout << "RunPgpWrapperKeyserverTest: FAILED expected a loopback HKP fixture URL" << std::endl;
+            return INVALID_ARGUMENT;
         }
 
-        const int refreshStatus = alice.RefreshKeys(keyserverUrl, static_cast<int>(std::strlen(keyserverUrl)));
-        if (refreshStatus == NO_ERROR)
+        const auto length = static_cast<int>(endpointLength);
+        const auto check = [](bool ok, const char* operation)
         {
-            std::cout << "RunPgpWrapperKeyserverTest: FAILED RefreshKeys succeeded but ReceiveKey (same key, same "
-                          "server) failed -- inconsistent, status=" << refreshStatus << std::endl;
+            if (!ok)
+            {
+                std::cout << "RunPgpWrapperKeyserverTest: FAILED " << operation << std::endl;
+            }
+            return ok;
+        };
+
+        constexpr char uid[] = "CryptoAPI HKP Fixture <hkp-fixture@example.invalid>";
+        constexpr char password[] = "hkp-fixture-password";
+        CPgpEngineWrapper receiver;
+        if (!check(sender.GenerateKeyPair(uid, sizeof(uid) - 1, password, sizeof(password) - 1) == NO_ERROR, "generate sender") ||
+            !check(sender.SendKey(endpoint, length) == NO_ERROR, "wrapper send"))
+        {
             return UNEXPECTED_ERROR;
         }
 
-        std::cout << "RunPgpWrapperKeyserverTest: PASSED SendKey succeeded (real upload); ReceiveKey/RefreshKeys "
-                      "correctly failed with the server's own real not-yet-verified-UID response (status="
-                   << receiveStatus << "/" << refreshStatus << ")" << std::endl;
+        char fingerprint[41]{};
+        char records[4096]{};
+        int size = 0;
+        if (!check(sender.GetKeyFingerprint(fingerprint, sizeof(fingerprint)) == NO_ERROR, "fingerprint") ||
+            !check(receiver.SearchKeys(endpoint, length, fingerprint, 40, sizeof(records), records, &size) == NO_ERROR &&
+                   size > 0, "wrapper search") ||
+            !check(receiver.ReceiveKey(endpoint, length, fingerprint, 40) == NO_ERROR, "wrapper receive") ||
+            !check(receiver.GetKeyTrustRecords(fingerprint, 40, false, sizeof(records), records, &size) == NO_ERROR &&
+                   size > 0, "received fingerprint") ||
+            !check(receiver.RefreshKeys(endpoint, length) == NO_ERROR, "wrapper refresh"))
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        CPgpEngine native;
+        bool found = false;
+        if (!check(native.SearchKeys(endpoint, length, fingerprint, 40, sizeof(records), records, &size) == NO_ERROR &&
+                   size > 0, "native search") ||
+            !check(native.ReceiveKey(endpoint, length, fingerprint, 40, &found, 0, nullptr, &size) == BUFFER_TOO_SMALL &&
+                   found && size > 0, "native receive size"))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        std::vector<char> armored(size);
+        if (!check(native.ReceiveKey(endpoint, length, fingerprint, 40, &found, size, armored.data(), &size) == NO_ERROR &&
+                   found && native.ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(armored.data()), size) == NO_ERROR,
+                   "native receive and import"))
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        constexpr char nativeUid[] = "Native HKP Fixture <native-hkp@example.invalid>";
+        if (!check(native.GenerateKeyPairForCurve(PgpEccCurve::NistP256, nativeUid, sizeof(nativeUid) - 1, password, sizeof(password) - 1, 0) == NO_ERROR,
+                   "generate native sender") ||
+            !check(native.GetKeyFingerprint(fingerprint, sizeof(fingerprint)) == NO_ERROR &&
+                   native.SendKey(endpoint, length) == NO_ERROR, "native send") ||
+            !check(receiver.ReceiveKey(endpoint, length, fingerprint, 40) == NO_ERROR, "wrapper receive native key"))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        const int publicKeySize = native.GetPublicKeyArmoredSize();
+        if (!check(publicKeySize > 0, "native public key size"))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        armored.resize(publicKeySize);
+        bool updated = false;
+        char peerId[17]{};
+        if (!check(native.ExportPublicKeyArmored(publicKeySize, armored.data(), &size) == NO_ERROR &&
+                   native.ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(armored.data()), size) == NO_ERROR, "native peer seed") ||
+            !check(native.GetPeerKeyId(peerId, sizeof(peerId)) == NO_ERROR && std::strcmp(peerId, fingerprint + 24) == 0,
+                   "native ECDSA peer key ID") ||
+            !check(native.RefreshPeerKey(endpoint, length, &updated) == NO_ERROR && updated, "native refresh"))
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        std::cout << "RunPgpWrapperKeyserverTest: PASSED wrapper and native search, send, receive and refresh over local HKP" << std::endl;
         return NO_ERROR;
     }
     catch (...)
@@ -14578,6 +14680,7 @@ int CCryptoApiTester::RunPgpWrapperKeyserverTest(void)
         return UNEXPECTED_ERROR;
     }
 }
+
 // -----------------------------------------------------------------------------
 
 int CCryptoApiTester::RunPgpAliceBobTest(void)
@@ -15374,7 +15477,7 @@ int CCryptoApiTester::RunPgpGnuPgInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_pub.asc";
         const char* plainPath = "cryptoapi_pgp_gnupg_plain.txt";
@@ -15611,7 +15714,7 @@ int CCryptoApiTester::RunPgpGnuPgRevocationInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_revoke_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_revoke_pub.asc";
         const char* revocationPath = "cryptoapi_pgp_gnupg_revoke_cert.asc";
@@ -16243,9 +16346,9 @@ int CCryptoApiTester::RunPgpGnuPgMultiRecipientInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDir1Str = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_multi_home1");
+        const std::string homeDir1Str = GenerateUniqueGnuPgHomeDir();
         const char* homeDir1 = homeDir1Str.c_str();
-        const std::string homeDir2Str = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_multi_home2");
+        const std::string homeDir2Str = GenerateUniqueGnuPgHomeDir();
         const char* homeDir2 = homeDir2Str.c_str();
         const char* pubKeyPath1 = "cryptoapi_pgp_gnupg_multi_pub1.asc";
         const char* pubKeyPath2 = "cryptoapi_pgp_gnupg_multi_pub2.asc";
@@ -16415,9 +16518,9 @@ int CCryptoApiTester::RunPgpGnuPgMixedAlgorithmRecipientInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDir1Str = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_mixed_home1");
+        const std::string homeDir1Str = GenerateUniqueGnuPgHomeDir();
         const char* homeDir1 = homeDir1Str.c_str();
-        const std::string homeDir2Str = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_mixed_home2");
+        const std::string homeDir2Str = GenerateUniqueGnuPgHomeDir();
         const char* homeDir2 = homeDir2Str.c_str();
         const char* pubKeyPath1 = "cryptoapi_pgp_gnupg_mixed_pub1.asc";
         const char* pubKeyPath2 = "cryptoapi_pgp_gnupg_mixed_pub2.asc";
@@ -16956,7 +17059,7 @@ int CCryptoApiTester::RunPgpGnuPgEd25519InteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_ed25519_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_ed25519_pub.asc";
         const char* plainPath = "cryptoapi_pgp_gnupg_ed25519_plain.txt";
@@ -17217,7 +17320,7 @@ int CCryptoApiTester::RunPgpGnuPgEd25519RevocationInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_ed25519_revoke_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_ed25519_revoke_pub.asc";
         const char* revocationPath = "cryptoapi_pgp_gnupg_ed25519_revoke_cert.asc";
@@ -18036,7 +18139,7 @@ int CCryptoApiTester::RunPgpGnuPgBzip2InteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_bzip2_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_bzip2_pub.asc";
         const char* plainPath = "cryptoapi_pgp_gnupg_bzip2_plain.bin";
@@ -18148,7 +18251,7 @@ int CCryptoApiTester::RunPgpGnuPgBzip2DecryptBufferInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_bzip2_buf_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_bzip2_buf_pub.asc";
         const char* plainPath = "cryptoapi_pgp_gnupg_bzip2_buf_plain.bin";
@@ -18267,7 +18370,8 @@ int CCryptoApiTester::RunPgpGnuPgPartialBodyLengthInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_partial_home");
+        // Keep the agent's socket path within the Windows GnuPG length limit.
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_partial_pub.asc";
         const char* plainPath = "cryptoapi_pgp_gnupg_partial_plain.bin";
@@ -18678,6 +18782,101 @@ int CCryptoApiTester::RunPgpGnuPgPartialBodyLengthInteropTest(void)
         }
         std::remove(decryptedPath);
         std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: PASSED partial-body-length SEIP + Literal from gpg-encrypted PIPED stdin (DecryptBuffer + DecryptFile)" << std::endl;
+
+        const std::string inspectorPassphrase = " --pinentry-mode loopback --passphrase " + QuoteShellPath(inspectorPassword);
+        rc = RunShellCommand(pipeCommand + inspectorPassphrase + " --local-user " + QuoteShellPath(inspectorUserId) + " --sign", cmdOutput);
+        bool signedLiteralIsPartial = false;
+        if (rc == 0)
+        {
+            listPacketsOutput.clear();
+            RunShellCommand(gpgBase + inspectorPassphrase + " --list-packets " + QuoteShellPath(pipeEncryptedPath), listPacketsOutput);
+            std::istringstream packetLines(listPacketsOutput);
+            std::string line;
+            while (std::getline(packetLines, line))
+            {
+                if (line.find("tag=11") != std::string::npos && line.find("partial") != std::string::npos)
+                {
+                    signedLiteralIsPartial = true;
+                    break;
+                }
+            }
+        }
+        if (rc != 0 || !signedLiteralIsPartial || listPacketsOutput.find(":onepass_sig packet:") == std::string::npos)
+        {
+            std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: FAILED to produce a signed partial Literal\n"
+                      << cmdOutput << '\n' << listPacketsOutput << std::endl;
+            std::remove(pubKeyPath);
+            std::remove(plainPath);
+            std::remove(fileEncryptedPath);
+            std::remove(pipeEncryptedPath);
+            std::filesystem::remove_all(homeDir, fsError);
+            return UNEXPECTED_ERROR;
+        }
+        status = pgp.DecryptFile(password, static_cast<int>(std::strlen(password)), pipeEncryptedPath, decryptedPath, nullptr, nullptr);
+        pipeStreamDecrypted.clear();
+        if (status != NO_ERROR || !ReadTesterFile(decryptedPath, pipeStreamDecrypted) || pipeStreamDecrypted != plaintext)
+        {
+            std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: FAILED signed partial Literal DecryptFile, status=" << status << std::endl;
+            std::remove(pubKeyPath);
+            std::remove(plainPath);
+            std::remove(fileEncryptedPath);
+            std::remove(pipeEncryptedPath);
+            std::remove(decryptedPath);
+            std::filesystem::remove_all(homeDir, fsError);
+            return UNEXPECTED_ERROR;
+        }
+        std::remove(decryptedPath);
+        std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: PASSED signed partial Literal from GnuPG piped stdin (DecryptFile)" << std::endl;
+
+        const std::string secondSigner = QuoteShellPath("Second Partial Signer <partial2@example.com>");
+        rc = RunShellCommand(gpgBase + inspectorPassphrase + " --quick-generate-key " + secondSigner + " rsa2048 sign 0", cmdOutput);
+        for (const bool compressed : {true, false})
+        {
+            if (rc != 0)
+            {
+                break;
+            }
+            const std::string multiSignCommand = pipeCommand + inspectorPassphrase +
+                " --local-user " + QuoteShellPath(inspectorUserId) + " --local-user " + secondSigner +
+                (compressed ? " --compress-algo ZIP --sign" : " --compress-algo none --sign");
+            rc = RunShellCommand(multiSignCommand, cmdOutput);
+            if (rc != 0)
+            {
+                break;
+            }
+            listPacketsOutput.clear();
+            RunShellCommand(gpgBase + inspectorPassphrase + " --list-packets " + QuoteShellPath(pipeEncryptedPath), listPacketsOutput);
+            const std::string onePassMarker = ":onepass_sig packet:";
+            const auto firstSignature = listPacketsOutput.find(onePassMarker);
+            if (firstSignature == std::string::npos ||
+                listPacketsOutput.find(onePassMarker, firstSignature + onePassMarker.size()) == std::string::npos)
+            {
+                cmdOutput = listPacketsOutput;
+                rc = 1;
+                break;
+            }
+            status = pgp.DecryptFile(password, static_cast<int>(std::strlen(password)), pipeEncryptedPath, decryptedPath, nullptr, nullptr);
+            pipeStreamDecrypted.clear();
+            if (status != NO_ERROR || !ReadTesterFile(decryptedPath, pipeStreamDecrypted) || pipeStreamDecrypted != plaintext)
+            {
+                cmdOutput = "DecryptFile status=" + std::to_string(status);
+                rc = 1;
+                break;
+            }
+            std::remove(decryptedPath);
+        }
+        if (rc != 0)
+        {
+            std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: FAILED two-signature streaming, " << cmdOutput << std::endl;
+            std::remove(pubKeyPath);
+            std::remove(plainPath);
+            std::remove(fileEncryptedPath);
+            std::remove(pipeEncryptedPath);
+            std::remove(decryptedPath);
+            std::filesystem::remove_all(homeDir, fsError);
+            return UNEXPECTED_ERROR;
+        }
+        std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: PASSED compressed and uncompressed two-signature streaming" << std::endl;
 
         // ------------------------------------------------------------------------------------
         // Case 3 -- piped stdin again, but with compression switched off, so the partial-body-
@@ -19414,7 +19613,7 @@ int CCryptoApiTester::RunPgpGnuPgInspectionInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_inspect_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_inspect_pub.asc";
         const char* plainPath = "cryptoapi_pgp_inspect_plain.txt";
@@ -20660,7 +20859,7 @@ int CCryptoApiTester::RunPgpWrapperKeyRevocationTest(void)
         int pubActualSize = 0;
         pgp.ExportPublicKeyArmored(pubSize, &pubKey[0], &pubActualSize);
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_wrapper_revoke_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_wrapper_revoke_pub.asc";
         const char* revocationPath = "cryptoapi_pgp_wrapper_revoke_cert.asc";
@@ -21027,7 +21226,10 @@ int CCryptoApiTester::RunPgpWrapperMultiRecipientEncryptStringArmoredTest(void)
             std::cout << "RunPgpWrapperMultiRecipientEncryptStringArmoredTest: FAILED EncryptStringArmoredMultiRecipient(no compression) capacity query status=" << status << std::endl;
             return UNEXPECTED_ERROR;
         }
-        std::vector<char> armored(static_cast<std::size_t>(armoredSize));
+        // The size query and write invoke separate randomized encryptions. The RSA
+        // encrypted session-key MPIs can occupy different numbers of octets.
+        constexpr int ciphertextSizeSlack = 1024;
+        std::vector<char> armored(static_cast<std::size_t>(armoredSize) + ciphertextSizeSlack);
         int actualArmoredSize = 0;
         status = bob.EncryptStringArmoredMultiRecipient(plaintext, plaintextSize, recipients, 2, static_cast<int>(armored.size()), &armored[0], &actualArmoredSize);
         if (status != NO_ERROR)
@@ -21077,7 +21279,7 @@ int CCryptoApiTester::RunPgpWrapperMultiRecipientEncryptStringArmoredTest(void)
             std::cout << "RunPgpWrapperMultiRecipientEncryptStringArmoredTest: FAILED EncryptStringArmoredMultiRecipient(ZIP) capacity query status=" << status << std::endl;
             return UNEXPECTED_ERROR;
         }
-        std::vector<char> armored2(static_cast<std::size_t>(armoredSize2));
+        std::vector<char> armored2(static_cast<std::size_t>(armoredSize2) + ciphertextSizeSlack);
         int actualArmoredSize2 = 0;
         status = bob.EncryptStringArmoredMultiRecipient(plaintext, plaintextSize, recipients, 2, PGP_COMPRESSION_ALGORITHM_ZIP, static_cast<int>(armored2.size()), &armored2[0], &actualArmoredSize2);
         if (status != NO_ERROR)
@@ -22906,7 +23108,7 @@ int CCryptoApiTester::RunPgpGnuPgMultiUidMultiSubkeyInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_multiuid_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_multiuid_pub.asc";
         const char* secKeyPath = "cryptoapi_pgp_gnupg_multiuid_sec.asc";
@@ -23096,7 +23298,7 @@ int CCryptoApiTester::RunPgpGnuPgChangePasswordInteropTest(void)
             return NO_ERROR;
         }
 
-        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir("cryptoapi_pgp_gnupg_changepw_home");
+        const std::string homeDirStr = GenerateUniqueGnuPgHomeDir();
         const char* homeDir = homeDirStr.c_str();
         const char* pubKeyPath = "cryptoapi_pgp_gnupg_changepw_pub.asc";
         const char* secKeyPath = "cryptoapi_pgp_gnupg_changepw_sec.asc";
@@ -23524,14 +23726,18 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
             return status;
         }
 
-        const PgpSymmetricAlgorithm algorithms[3] = { PGP_SYMMETRIC_AES128, PGP_SYMMETRIC_AES192, PGP_SYMMETRIC_AES256 };
+        const PgpSymmetricAlgorithm algorithms[] = {
+            PGP_SYMMETRIC_AES128, PGP_SYMMETRIC_AES192, PGP_SYMMETRIC_AES256,
+            PGP_SYMMETRIC_BLOWFISH, PGP_SYMMETRIC_TWOFISH, PGP_SYMMETRIC_CAMELLIA128,
+            PGP_SYMMETRIC_CAMELLIA192, PGP_SYMMETRIC_CAMELLIA256
+        };
         const unsigned char plaintext[] = "symmetric cipher preference round trip";
-        for (int i = 0; i < 3; ++i)
+        for (const auto algorithm : algorithms)
         {
-            status = alice.SetSymmetricCipherPreference(algorithms[i]);
-            if (status != NO_ERROR || alice.GetSymmetricCipherPreference() != algorithms[i])
+            status = alice.SetSymmetricCipherPreference(algorithm);
+            if (status != NO_ERROR || alice.GetSymmetricCipherPreference() != algorithm)
             {
-                std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED SetSymmetricCipherPreference(" << algorithms[i] << ") status=" << status << std::endl;
+                std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED SetSymmetricCipherPreference(" << algorithm << ") status=" << status << std::endl;
                 return UNEXPECTED_ERROR;
             }
 
@@ -23540,7 +23746,7 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
             status = alice.EncryptBuffer(plaintext, static_cast<int>(sizeof(plaintext) - 1), sizeof(ciphertext), ciphertext, &ciphertextSize);
             if (status != NO_ERROR)
             {
-                std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptBuffer(" << algorithms[i] << ") status=" << status << std::endl;
+                std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptBuffer(" << algorithm << ") status=" << status << std::endl;
                 return status;
             }
 
@@ -23550,7 +23756,7 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
             if (status != NO_ERROR || decryptedSize != static_cast<int>(sizeof(plaintext) - 1) ||
                 std::memcmp(decrypted, plaintext, static_cast<std::size_t>(decryptedSize)) != 0)
             {
-                std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptBuffer/DecryptBuffer round trip for algorithm=" << algorithms[i] << " status=" << status << std::endl;
+                std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptBuffer/DecryptBuffer round trip for algorithm=" << algorithm << " status=" << status << std::endl;
                 return UNEXPECTED_ERROR;
             }
         }
@@ -23597,10 +23803,10 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
 
         // File-streaming path (EncryptFile/DecryptFile) with a non-default preference -- exercises
         // encryptFileStreaming's own session-key-length dispatch, not just the buffer path's.
-        status = alice.SetSymmetricCipherPreference(PGP_SYMMETRIC_AES192);
+        status = alice.SetSymmetricCipherPreference(PGP_SYMMETRIC_BLOWFISH);
         if (status != NO_ERROR)
         {
-            std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED SetSymmetricCipherPreference(AES192) status=" << status << std::endl;
+            std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED SetSymmetricCipherPreference(Blowfish) status=" << status << std::endl;
             return status;
         }
         const char* inputFilePath = "cryptoapi_pgp_symcipherpref_in.bin";
@@ -23615,7 +23821,7 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
         status = alice.EncryptFile(inputFilePath, encryptedFilePath, nullptr, nullptr);
         if (status != NO_ERROR)
         {
-            std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptFile(AES192) status=" << status << std::endl;
+            std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptFile(Blowfish) status=" << status << std::endl;
             std::remove(inputFilePath);
             return status;
         }
@@ -23627,7 +23833,7 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
         std::remove(decryptedFilePath);
         if (!readOk || decryptedFileContent.size() != fileContent.size() || std::memcmp(decryptedFileContent.data(), fileContent.data(), fileContent.size()) != 0)
         {
-            std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptFile/DecryptFile(AES192) round trip, status=" << status << std::endl;
+            std::cout << "RunPgpSymmetricCipherPreferenceTest: FAILED EncryptFile/DecryptFile(Blowfish) round trip, status=" << status << std::endl;
             return UNEXPECTED_ERROR;
         }
 
@@ -23638,7 +23844,7 @@ int CCryptoApiTester::RunPgpSymmetricCipherPreferenceTest(void)
             return UNEXPECTED_ERROR;
         }
 
-        std::cout << "RunPgpSymmetricCipherPreferenceTest: PASSED AES-128/192/256 all round-trip via EncryptBuffer, EncryptAndSignBuffer, and EncryptFile" << std::endl;
+        std::cout << "RunPgpSymmetricCipherPreferenceTest: PASSED all message ciphers in memory, AES-128 signed, Blowfish streaming" << std::endl;
         return NO_ERROR;
     }
     catch (...)
@@ -23696,7 +23902,56 @@ int CCryptoApiTester::RunPgpRevocationReasonReadTest(void)
             return UNEXPECTED_ERROR;
         }
 
-        std::cout << "RunPgpRevocationReasonReadTest: PASSED reason code/text round-tripped through a standalone armored revocation certificate" << std::endl;
+        const int passwordSize = static_cast<int>(std::strlen(password));
+        const char secondaryUid[] = "Secondary <secondary@example.com>";
+        const char uidReason[] = "Retired address";
+        const char subkeyReason[] = "Replaced encryption subkey";
+        if (pgp.AddUserId(password, passwordSize, secondaryUid, sizeof(secondaryUid) - 1, false) != NO_ERROR ||
+            pgp.AddSubkey(password, passwordSize, 0x0C, 0) != NO_ERROR ||
+            pgp.RevokeUserId(password, passwordSize, 1, 32, uidReason, sizeof(uidReason) - 1) != NO_ERROR ||
+            pgp.RevokeSubkey(password, passwordSize, 1, 1, subkeyReason, sizeof(subkeyReason) - 1) != NO_ERROR)
+        {
+            std::cout << "RunPgpRevocationReasonReadTest: FAILED to create embedded revocation fixtures" << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+
+        int blockSize = 0;
+        if (pgp.ExportPublicKeyArmored(0, nullptr, &blockSize) != BUFFER_TOO_SMALL || blockSize <= 0)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        std::vector<unsigned char> keyBlock(blockSize);
+        if (pgp.ExportPublicKeyArmored(blockSize, reinterpret_cast<char*>(keyBlock.data()), &blockSize) != NO_ERROR)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        bool found = false;
+        auto readEmbedded = [&](PgpRevocationTarget target, int targetIndex, int revocationIndex, int capacity, char* text)
+        {
+            return pgp.GetKeyBlockRevocationReason(keyBlock.data(), blockSize, target, targetIndex, revocationIndex,
+                                                   &found, &readReasonCode, capacity, text, &readReasonTextSize);
+        };
+        if (readEmbedded(PGP_REVOCATION_USER_ID, 1, 0, 0, nullptr) != BUFFER_TOO_SMALL ||
+            !found || readReasonCode != 32 || readReasonTextSize != sizeof(uidReason) ||
+            readEmbedded(PGP_REVOCATION_USER_ID, 1, 0, sizeof(readReasonText), readReasonText) != NO_ERROR ||
+            !found || readReasonCode != 32 || std::strcmp(readReasonText, uidReason) != 0 ||
+            readEmbedded(PGP_REVOCATION_SUBKEY, 1, 0, sizeof(readReasonText), readReasonText) != NO_ERROR ||
+            !found || readReasonCode != 1 || std::strcmp(readReasonText, subkeyReason) != 0)
+        {
+            std::cout << "RunPgpRevocationReasonReadTest: FAILED embedded UID/subkey reason or capacity query" << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+        if (readEmbedded(PGP_REVOCATION_USER_ID, 0, 0, 0, nullptr) != NO_ERROR ||
+            found || readReasonCode != 0 || readReasonTextSize != 0 ||
+            readEmbedded(PGP_REVOCATION_SUBKEY, 1, 1, 0, nullptr) != NO_ERROR || found ||
+            readEmbedded(PGP_REVOCATION_SUBKEY, 2, 0, 0, nullptr) != INVALID_ARGUMENT)
+        {
+            std::cout << "RunPgpRevocationReasonReadTest: FAILED absent revocation or invalid target" << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+
+        std::cout << "RunPgpRevocationReasonReadTest: PASSED standalone, embedded UID and embedded subkey reasons" << std::endl;
         return NO_ERROR;
     }
     catch (...)
@@ -24217,6 +24472,24 @@ int CCryptoApiTester::RunPgpWrapperSetKeyDisabledTest(void)
             return UNEXPECTED_ERROR;
         }
 
+        char fingerprint[41];
+        if (alice.GetKeyFingerprint(fingerprint, sizeof(fingerprint)) != NO_ERROR)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        PgpOwnerTrust originalTrust = PGP_OWNERTRUST_UNKNOWN;
+        PgpOwnerTrust updatedTrust = PGP_OWNERTRUST_UNKNOWN;
+        if (alice.GetOwnerTrust(fingerprint, 40, &originalTrust) != NO_ERROR ||
+            originalTrust != PGP_OWNERTRUST_ULTIMATE ||
+            alice.SetOwnerTrust(fingerprint, 40, PGP_OWNERTRUST_MARGINAL) != NO_ERROR ||
+            alice.GetOwnerTrust(fingerprint, 40, &updatedTrust) != NO_ERROR ||
+            updatedTrust != PGP_OWNERTRUST_MARGINAL ||
+            alice.GetKeyDisabled(&isDisabled) != NO_ERROR || !isDisabled)
+        {
+            std::cout << "RunPgpWrapperSetKeyDisabledTest: FAILED ownertrust round trip or preservation of disabled flag" << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+
         status = alice.SetKeyDisabled(false);
         if (status != NO_ERROR)
         {
@@ -24231,7 +24504,12 @@ int CCryptoApiTester::RunPgpWrapperSetKeyDisabledTest(void)
             return UNEXPECTED_ERROR;
         }
 
-        std::cout << "RunPgpWrapperSetKeyDisabledTest: PASSED SetKeyDisabled(true)/(false) round trip confirmed via real gpg" << std::endl;
+        if (alice.GetOwnerTrust(fingerprint, 40, &updatedTrust) != NO_ERROR || updatedTrust != PGP_OWNERTRUST_MARGINAL)
+        {
+            std::cout << "RunPgpWrapperSetKeyDisabledTest: FAILED ownertrust changed when enabling key" << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+        std::cout << "RunPgpWrapperSetKeyDisabledTest: PASSED ownertrust and disabled flag round trip via GnuPG" << std::endl;
         return NO_ERROR;
     }
     catch (...)

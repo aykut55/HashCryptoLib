@@ -5,6 +5,7 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#include <winhttp.h>
 #ifdef EncryptFile
 #undef EncryptFile
 #endif
@@ -13,7 +14,15 @@
 #endif
 
 #include "cryptopp890/aes.h"
+#include "cryptopp890/blowfish.h"
+#include "cryptopp890/camellia.h"
+#include "cryptopp890/cast.h"
+#include "cryptopp890/des.h"
+#include "cryptopp890/idea.h"
+#include "cryptopp890/twofish.h"
+#include "cryptopp890/eccrypto.h"
 #include "cryptopp890/filters.h"
+#include "cryptopp890/oids.h"
 #include "cryptopp890/integer.h"
 #include "cryptopp890/modes.h"
 #include "cryptopp890/osrng.h"
@@ -26,11 +35,17 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
+#include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace CryptoApiNS
@@ -53,6 +68,7 @@ namespace
     const unsigned char PGP_TAG_USER_ID         = 13;
     const unsigned char PGP_TAG_LITERAL_DATA    = 11;
     const unsigned char PGP_TAG_PUBLIC_SUBKEY   = 14;
+    const unsigned char PGP_TAG_USER_ATTRIBUTE  = 17;
     const unsigned char PGP_TAG_SEIP            = 18;
     const unsigned char PGP_TAG_AEAD            = 20;
 }
@@ -64,8 +80,29 @@ namespace
 // peerSubkeyKeyId/peerSubkeyFingerprint fields below, kept as separate Impl members for backward
 // compatibility with the pre-multi-recipient single-peer field layout) and for every
 // ImportAdditionalRecipientPublicKey() addition (impl_->additionalRecipients below).
+using PgpEcdsaPublicKey = CryptoPP::DL_PublicKey_EC<CryptoPP::ECP>;
+
+struct PgpPrimeEcdhPublicKey
+{
+    std::shared_ptr<const PgpEcdsaPublicKey> key;
+    std::vector<unsigned char> oid;
+    unsigned char hash;
+    unsigned char wrap;
+};
+
+using PgpPrimePrivateKey = CryptoPP::DL_PrivateKey_EC<CryptoPP::ECP>;
+
+struct PgpOwnPrimeKey
+{
+    PgpPrimePrivateKey secret;
+    std::vector<unsigned char> publicBody;
+    std::shared_ptr<const PgpPrimeEcdhPublicKey> ecdh;
+    unsigned char hash = 0;
+};
+
 struct PgpEncryptionRecipient
 {
+    std::shared_ptr<const PgpPrimeEcdhPublicKey> ecdhKey;
     PgpKeyAlgorithm algorithm;
     CryptoPP::RSA::PublicKey rsaPublicKey;
     unsigned char rsaKeyId[8];
@@ -87,6 +124,12 @@ struct PgpEncryptionRecipient
 // revocationSigPacket are cached as produced (not re-derived at export time) because a signature
 // packet embeds its own creation-time subpacket, which is not deterministically re-derivable from
 // state alone.
+struct PgpOwnSignedPacket
+{
+    std::vector<unsigned char> body;
+    std::vector<unsigned char> certification;
+};
+
 struct PgpOwnUserId
 {
     std::string uidText;
@@ -115,6 +158,7 @@ struct PgpOwnSubkey
     unsigned char x25519PublicKey[32];
     unsigned char ed25519PrivateKey[32];               // populated only when isEd25519Sign (Ed25519-family sign subkey)
     unsigned char ed25519PublicKey[32];
+    std::shared_ptr<const PgpOwnPrimeKey> primeKey;
     bool isEd25519Sign;                                // true selects ed25519Private/PublicKey over x25519 in an Ed25519-family instance; meaningless for RSA-family (always rsaPrivateKey/rsaPublicKey there)
     unsigned char keyId[8];
     unsigned char fingerprint[20];
@@ -153,6 +197,12 @@ struct PgpPeerUserId
 // subkey do we pick" rule.
 struct PgpPeerSubkey
 {
+    std::vector<unsigned char> publicBody;
+    std::vector<unsigned char> binding;
+    std::vector<unsigned char> revocation;
+    bool isAdsk = false;
+    std::shared_ptr<const PgpPrimeEcdhPublicKey> ecdhKey;
+    std::shared_ptr<const PgpEcdsaPublicKey> ecdsaKey;
     PgpKeyAlgorithm algorithm;
     CryptoPP::RSA::PublicKey rsaKey;
     unsigned char x25519Key[32];
@@ -175,6 +225,13 @@ struct PgpPeerSubkey
         std::memset(keyId, 0, 8);
         std::memset(fingerprint, 0, 20);
     }
+};
+
+struct PgpS2kParameters
+{
+    unsigned char countCoded = 0x60;
+    PgpS2kHashAlgorithm hash = PGP_S2K_HASH_SHA256;
+    PgpSymmetricAlgorithm cipher = PGP_SYMMETRIC_AES256;
 };
 
 struct CPgpEngine::Impl
@@ -201,15 +258,20 @@ struct CPgpEngine::Impl
     std::uint32_t keyCreationTime;   // seconds since epoch, as embedded in the exported public key packet -- reused by RevokeKeyArmored so its recomputed public-key-packet body byte-matches the one already exported (and therefore fingerprints/Key-IDs the same).
     std::uint32_t keyExpirationSeconds; // 0 = never expires; otherwise seconds after keyCreationTime, as set by GenerateKeyPair's expiration overload.
     PgpSymmetricAlgorithm symmetricCipherPreference; // see SetSymmetricCipherPreference's own doc comment.
+    PgpS2kParameters s2k;
 
     bool peerKeyImported;
     PgpKeyAlgorithm peerMasterAlgorithm; // algorithm of the imported peer's MASTER (verify) key.
     PgpKeyAlgorithm peerSubkeyAlgorithm; // algorithm of the imported peer's ENCRYPTION SUBKEY -- independent of peerMasterAlgorithm in principle, though every identity this engine or GnuPG's own "ed25519" default produces keeps both in the same family.
     CryptoPP::RSA::PublicKey peerMasterPublicKey;
     CryptoPP::RSA::PublicKey peerSubkeyPublicKey;
+    std::shared_ptr<const PgpEcdsaPublicKey> peerEcdsaKey;
+    std::shared_ptr<const PgpPrimeEcdhPublicKey> peerPrimeEcdhKey;
+    bool peerCanEncrypt = false;
     unsigned char peerEd25519PublicKey[32];
     unsigned char peerX25519PublicKey[32];
     unsigned char peerMasterKeyId[8];
+    unsigned char peerMasterFingerprint[20];
     unsigned char peerSubkeyKeyId[8];
     unsigned char peerSubkeyFingerprint[20]; // needed by the ECDH KDF when peerSubkeyAlgorithm==ED25519_X25519.
 
@@ -222,6 +284,7 @@ struct CPgpEngine::Impl
 
     // ImportAdditionalRecipientPublicKey() additions -- encryption-only, never used for verify.
     std::vector<PgpEncryptionRecipient> additionalRecipients;
+    std::vector<PgpEncryptionRecipient> peerAdsks;
 
     // Multi-UID/multi-subkey own-identity state (see PgpOwnUserId/PgpOwnSubkey above). GenerateKeyPair
     // seeds these with exactly one entry each (mirroring the flat ownMaster*/ownSubkey* fields above,
@@ -229,7 +292,11 @@ struct CPgpEngine::Impl
     // Verify/ClearSign call site); AddUserId/AddSubkey append further entries. ownMasterSecretPacketBody
     // is the encrypted (not cleartext) tag-5 body, the master-key analogue of PgpOwnSubkey::secretPacketBody.
     std::vector<PgpOwnUserId> ownUserIds;
+    std::vector<PgpOwnSignedPacket> ownPhotos;
+    std::vector<PgpOwnSignedPacket> ownAdsks;
+    std::vector<std::vector<unsigned char>> ownDirectSignatures;
     std::vector<PgpOwnSubkey> ownSubkeys;
+    std::shared_ptr<const PgpOwnPrimeKey> ownPrimeMaster;
     std::vector<unsigned char> ownMasterSecretPacketBody;
 
     Impl() : keyAlgorithm(PGP_KEY_ALGORITHM_RSA), rsaKeyBits(2048), ownKeyGenerated(false), keyCreationTime(0), keyExpirationSeconds(0),
@@ -249,6 +316,7 @@ struct CPgpEngine::Impl
         std::memset(peerX25519PublicKey, 0, 32);
         std::memset(peerMasterKeyId, 0, 8);
         std::memset(peerSubkeyKeyId, 0, 8);
+        std::memset(peerMasterFingerprint, 0, 20);
         std::memset(peerSubkeyFingerprint, 0, 20);
     }
 };
@@ -1209,6 +1277,7 @@ const unsigned char PGP_ED25519_OID[9] = { 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0
 const unsigned char PGP_X25519_OID[10] = { 0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01 };
 const unsigned char PGP_ALGO_RSA      = 1;
 const unsigned char PGP_ALGO_EDDSA    = 22;
+const unsigned char PGP_ALGO_ECDSA = 19;
 const unsigned char PGP_ALGO_ECDH     = 18;
 
 std::vector<unsigned char> encodeNativePointMpi(const unsigned char point[32])
@@ -1218,6 +1287,100 @@ std::vector<unsigned char> encodeNativePointMpi(const unsigned char point[32])
     std::memcpy(blob + 1, point, 32);
     const CryptoPP::Integer blobInt(blob, 33);
     return encodeMpi(blobInt);
+}
+// -----------------------------------------------------------------------------
+
+struct PgpPrimeCurve
+{
+    std::vector<unsigned char> oid;
+    CryptoPP::OID parameters;
+    unsigned char hash;
+};
+const PgpPrimeCurve pgpPrimeCurves[] = {
+    {{0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07}, CryptoPP::ASN1::secp256r1(), 8},
+    {{0x2B, 0x81, 0x04, 0x00, 0x22}, CryptoPP::ASN1::secp384r1(), 9},
+    {{0x2B, 0x81, 0x04, 0x00, 0x23}, CryptoPP::ASN1::secp521r1(), 10},
+    {{0x2B, 0x24, 0x03, 0x03, 0x02, 0x08, 0x01, 0x01, 0x07}, CryptoPP::ASN1::brainpoolP256r1(), 8},
+    {{0x2B, 0x24, 0x03, 0x03, 0x02, 0x08, 0x01, 0x01, 0x0B}, CryptoPP::ASN1::brainpoolP384r1(), 9},
+    {{0x2B, 0x24, 0x03, 0x03, 0x02, 0x08, 0x01, 0x01, 0x0D}, CryptoPP::ASN1::brainpoolP512r1(), 10}
+};
+
+std::shared_ptr<const PgpEcdsaPublicKey> parsePrimeEcPoint(const std::vector<unsigned char>& body, unsigned char algorithm)
+{
+    try
+    {
+        if (body.size() < 9 || body[0] != 4 || body[5] != algorithm)
+        {
+            return {};
+        }
+        const auto oidSize = body[6];
+        if (static_cast<std::size_t>(oidSize) > body.size() - 9)
+        {
+            return {};
+        }
+        const auto curve = std::find_if(std::begin(pgpPrimeCurves), std::end(pgpPrimeCurves), [&](const PgpPrimeCurve& candidate)
+        {
+            return candidate.oid.size() == oidSize && std::equal(candidate.oid.begin(), candidate.oid.end(), body.begin() + 7);
+        });
+        if (curve == std::end(pgpPrimeCurves))
+        {
+            return {};
+        }
+        const std::size_t mpi = 7 + oidSize;
+        const std::size_t pointSize = body.size() - mpi - 2;
+        CryptoPP::DL_GroupParameters_EC<CryptoPP::ECP> parameters(curve->parameters);
+        const auto& ec = parameters.GetCurve();
+        CryptoPP::ECP::Point point;
+        if (pointSize != ec.EncodedPointSize(false) || body[mpi + 2] != 4 ||
+            readBigEndian16(body, mpi) != (pointSize - 1) * 8 + 3 ||
+            !ec.DecodePoint(point, body.data() + mpi + 2, pointSize) || point.identity || !ec.VerifyPoint(point))
+        {
+            return {};
+        }
+        auto key = std::make_shared<PgpEcdsaPublicKey>();
+        key->Initialize(parameters, point);
+        return key;
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+// -----------------------------------------------------------------------------
+
+std::shared_ptr<const PgpPrimeEcdhPublicKey> parsePrimeEcdhPublicKey(const std::vector<unsigned char>& body)
+{
+    try
+    {
+        if (body.size() < 13 || body[body.size() - 4] != 3 || body[body.size() - 3] != 1)
+        {
+            return {};
+        }
+        const auto hash = body[body.size() - 2];
+        const auto wrap = body.back();
+        if (hash < 8 || hash > 10 || wrap < 7 || wrap > 9)
+        {
+            return {};
+        }
+        const std::vector<unsigned char> publicPoint(body.begin(), body.end() - 4);
+        auto key = parsePrimeEcPoint(publicPoint, PGP_ALGO_ECDH);
+        if (!key)
+        {
+            return {};
+        }
+        const auto width = key->GetGroupParameters().GetCurve().GetField().MaxElementByteLength();
+        if ((width > 32 && hash == 8) || (width > 48 && hash == 9))
+        {
+            return {};
+        }
+        const auto oidEnd = body.begin() + 7 + body[6];
+        return std::make_shared<PgpPrimeEcdhPublicKey>(PgpPrimeEcdhPublicKey{
+            std::move(key), {body.begin() + 6, oidEnd}, hash, wrap});
+    }
+    catch (...)
+    {
+        return {};
+    }
 }
 // -----------------------------------------------------------------------------
 
@@ -1555,31 +1718,58 @@ std::vector<unsigned char> buildRevocationReasonSubpacket(const unsigned char re
 // -----------------------------------------------------------------------------
 
 // Iterated+Salted S2K (RFC 4880 3.7.1.3): the (salt||passphrase) octets are hashed repeatedly
-// until "codedCount" octets have been fed to the hash; codedCount==0x60 below yields 65536.
-// keySize must be <= SHA-256's digest size (32) -- true for this engine's only user, AES-256 keys.
-std::vector<unsigned char> deriveS2kKey(const char* password, const int passwordSize, const unsigned char salt[8], const unsigned char countCoded, const std::size_t keySize)
+// until "codedCount" octets have been fed to the hash. The default encoding 0x60 yields 65536.
+constexpr unsigned int decodeS2kCount(const unsigned char coded)
+{
+    return (16u + (coded & 15u)) << ((coded >> 4) + 6);
+}
+
+std::size_t pgpSymmetricSessionKeyLength(unsigned char cipherAlgorithmOctet);
+
+std::vector<unsigned char> deriveS2kKey(const char* password, const int passwordSize, const unsigned char salt[8],
+                                       const PgpS2kParameters& s2k, const std::size_t keySize)
 {
     try
     {
-        const std::size_t codedCount = static_cast<std::size_t>(16 + (countCoded & 15)) << ((countCoded >> 4) + 6);
+        const std::size_t codedCount = decodeS2kCount(s2k.countCoded);
 
         std::vector<unsigned char> saltedPassword;
         appendAll(saltedPassword, std::vector<unsigned char>(salt, salt + 8));
         saltedPassword.insert(saltedPassword.end(), reinterpret_cast<const unsigned char*>(password), reinterpret_cast<const unsigned char*>(password) + passwordSize);
 
-        CryptoPP::SHA256 hash;
-        std::size_t remaining = (codedCount < saltedPassword.size()) ? saltedPassword.size() : codedCount;
-        while (remaining > 0)
+        std::unique_ptr<CryptoPP::HashTransformation> hash;
+        switch (s2k.hash)
         {
-            const std::size_t chunk = (std::min)(remaining, saltedPassword.size());
-            hash.Update(saltedPassword.data(), chunk);
-            remaining -= chunk;
+            case PGP_S2K_HASH_SHA224: hash = std::make_unique<CryptoPP::SHA224>(); break;
+            case PGP_S2K_HASH_SHA256: hash = std::make_unique<CryptoPP::SHA256>(); break;
+            case PGP_S2K_HASH_SHA384: hash = std::make_unique<CryptoPP::SHA384>(); break;
+            case PGP_S2K_HASH_SHA512: hash = std::make_unique<CryptoPP::SHA512>(); break;
+            default: return {};
         }
 
-        std::vector<unsigned char> digest(hash.DigestSize());
-        hash.Final(digest.data());
-        digest.resize(keySize);
-        return digest;
+        std::vector<unsigned char> key;
+        key.reserve(keySize);
+        std::vector<unsigned char> digest(hash->DigestSize());
+        // Each additional digest starts with one more zero octet than the preceding digest.
+        for (std::size_t block = 0; key.size() < keySize; ++block)
+        {
+            for (std::size_t prefix = 0; prefix < block; ++prefix)
+            {
+                const unsigned char zero = 0;
+                hash->Update(&zero, 1);
+            }
+            std::size_t remaining = std::max(codedCount, saltedPassword.size());
+            while (remaining > 0)
+            {
+                const std::size_t chunk = std::min(remaining, saltedPassword.size());
+                hash->Update(saltedPassword.data(), chunk);
+                remaining -= chunk;
+            }
+            hash->Final(digest.data());
+            const std::size_t take = std::min(digest.size(), keySize - key.size());
+            key.insert(key.end(), digest.begin(), digest.begin() + take);
+        }
+        return key;
     }
     catch (...)
     {
@@ -1619,7 +1809,7 @@ std::vector<unsigned char> buildRsaSecretKeyCleartext(const CryptoPP::RSA::Priva
 // 5.5.3) -- algorithm-agnostic: cleartext is the already-built concatenation of the secret key's
 // own MPI(s) (RSA's 4 MPIs d/p/q/u, or a single raw-scalar MPI for Ed25519/X25519, see
 // buildRsaSecretKeyCleartext/buildEd25519SecretKeyCleartext/buildX25519SecretKeyCleartext above).
-std::vector<unsigned char> encryptSecretKeyMaterial(const std::vector<unsigned char>& publicKeyPacketBody, const std::vector<unsigned char>& cleartext, const char* password, const int passwordSize)
+std::vector<unsigned char> encryptSecretKeyMaterial(const std::vector<unsigned char>& publicKeyPacketBody, const std::vector<unsigned char>& cleartext, const char* password, const int passwordSize, const PgpS2kParameters& s2k)
 {
     try
     {
@@ -1632,9 +1822,9 @@ std::vector<unsigned char> encryptSecretKeyMaterial(const std::vector<unsigned c
 
         unsigned char salt[8];
         rng.GenerateBlock(salt, 8);
-        const unsigned char countCoded = 0x60;
-        const std::vector<unsigned char> s2kKey = deriveS2kKey(password, passwordSize, salt, countCoded, 32);
-        if (s2kKey.size() != 32)
+        const std::size_t keySize = pgpSymmetricSessionKeyLength(static_cast<unsigned char>(s2k.cipher));
+        const std::vector<unsigned char> s2kKey = deriveS2kKey(password, passwordSize, salt, s2k, keySize);
+        if (s2kKey.size() != keySize)
         {
             return std::vector<unsigned char>();
         }
@@ -1650,11 +1840,11 @@ std::vector<unsigned char> encryptSecretKeyMaterial(const std::vector<unsigned c
         std::vector<unsigned char> body;
         appendAll(body, publicKeyPacketBody);
         body.push_back(254);
-        body.push_back(9);
+        body.push_back(static_cast<unsigned char>(s2k.cipher));
         body.push_back(3);
-        body.push_back(8);
+        body.push_back(static_cast<unsigned char>(s2k.hash));
         appendAll(body, std::vector<unsigned char>(salt, salt + 8));
-        body.push_back(countCoded);
+        body.push_back(s2k.countCoded);
         appendAll(body, std::vector<unsigned char>(iv, iv + 16));
         appendAll(body, encrypted);
         return body;
@@ -1752,6 +1942,36 @@ std::vector<unsigned char> buildSignaturePacket(const CryptoPP::RSA::PrivateKey&
 }
 // -----------------------------------------------------------------------------
 
+std::vector<unsigned char> buildV3RsaSignature(const CryptoPP::RSA::PrivateKey& key, const std::vector<unsigned char>& document, const unsigned char issuer[8])
+{
+    try
+    {
+        std::vector<unsigned char> body{3, 5, 0};
+        appendBigEndian32(body, static_cast<std::uint32_t>(std::time(nullptr)));
+        auto hashed = document;
+        hashed.insert(hashed.end(), body.begin() + 2, body.end());
+
+        unsigned char digest[CryptoPP::SHA256::DIGESTSIZE];
+        CryptoPP::SHA256().CalculateDigest(digest, hashed.data(), hashed.size());
+        CryptoPP::AutoSeededRandomPool rng;
+        CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA256>::Signer signer(key);
+        std::vector<unsigned char> signature(signer.SignatureLength());
+        signer.SignMessage(rng, hashed.data(), hashed.size(), signature.data());
+
+        body.insert(body.end(), issuer, issuer + 8);
+        body.push_back(PGP_ALGO_RSA);
+        body.push_back(8); // SHA-256
+        body.insert(body.end(), digest, digest + 2);
+        appendAll(body, encodeMpi(CryptoPP::Integer(signature.data(), signature.size())));
+        return writePacket(PGP_TAG_SIGNATURE, body);
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+// -----------------------------------------------------------------------------
+
 // pkAlgorithm/hashAlgorithm are no longer hardcoded to RSA/SHA-256 here -- this parser accepts
 // both this engine's two supported combinations (RSA+SHA-256, algorithm octet 1/hash octet 8; or
 // EdDSA+SHA-512, algorithm octet 22/hash octet 10, matching real GnuPG's own Ed25519 signatures)
@@ -1784,12 +2004,12 @@ ParsedSignature parseSignaturePacketBody(const std::vector<unsigned char>& body)
         std::size_t pos = 1;
         result.signatureType = body[pos]; pos += 1;
         result.pkAlgorithm = body[pos]; pos += 1;
-        if (result.pkAlgorithm != PGP_ALGO_RSA && result.pkAlgorithm != PGP_ALGO_EDDSA)
+        if (result.pkAlgorithm != PGP_ALGO_RSA && result.pkAlgorithm != PGP_ALGO_EDDSA && result.pkAlgorithm != PGP_ALGO_ECDSA)
         {
             return result;
         }
         result.hashAlgorithm = body[pos]; pos += 1;
-        if (result.hashAlgorithm != 8 && result.hashAlgorithm != 10)
+        if (result.hashAlgorithm != 8 && result.hashAlgorithm != 9 && result.hashAlgorithm != 10)
         {
             return result;
         }
@@ -1839,7 +2059,7 @@ ParsedSignature parseSignaturePacketBody(const std::vector<unsigned char>& body)
         result.signatureMpiValue.assign(body.begin() + pos, body.begin() + pos + sigByteLength);
         pos += sigByteLength;
 
-        if (result.pkAlgorithm == PGP_ALGO_EDDSA)
+        if (result.pkAlgorithm == PGP_ALGO_EDDSA || result.pkAlgorithm == PGP_ALGO_ECDSA)
         {
             if (pos + 2 > body.size())
             {
@@ -1853,6 +2073,10 @@ ParsedSignature parseSignaturePacketBody(const std::vector<unsigned char>& body)
                 return result;
             }
             result.signatureMpiValue2.assign(body.begin() + pos, body.begin() + pos + sigByteLength2);
+            if (result.pkAlgorithm == PGP_ALGO_ECDSA && pos + sigByteLength2 != body.size())
+            {
+                return result;
+            }
         }
 
         result.valid = true;
@@ -1869,6 +2093,205 @@ ParsedSignature parseSignaturePacketBody(const std::vector<unsigned char>& body)
 // signaturePacketBytes is a full packet (header+body). Returns false only on a parse/technical
 // failure (isValid left untouched); a cryptographically invalid signature is reported as
 // *isValid=false with a true return (same NO_ERROR/*isValid split CCryptoApi::VerifyBuffer uses).
+template<class Hash, class Feed>
+int verifyEcdsa(const PgpEcdsaPublicKey& key, const ParsedSignature& parsed, const std::vector<unsigned char>& signature, Feed&& feed, bool* isValid)
+{
+    typename CryptoPP::ECDSA<CryptoPP::ECP, Hash>::Verifier verifier(key);
+    std::unique_ptr<CryptoPP::PK_MessageAccumulator> accumulator(verifier.NewVerificationAccumulator());
+    verifier.InputSignature(*accumulator, signature.data(), signature.size());
+    const int status = feed(*accumulator);
+    if (status != NO_ERROR)
+    {
+        return status;
+    }
+    std::vector<unsigned char> trailer{4, parsed.signatureType, PGP_ALGO_ECDSA, parsed.hashAlgorithm};
+    appendBigEndian16(trailer, static_cast<std::uint16_t>(parsed.hashedSubpackets.size()));
+    appendAll(trailer, parsed.hashedSubpackets);
+    const auto hashedSize = static_cast<std::uint32_t>(trailer.size());
+    trailer.insert(trailer.end(), {4, 0xFF});
+    appendBigEndian32(trailer, hashedSize);
+    accumulator->Update(trailer.data(), trailer.size());
+    *isValid = verifier.Verify(accumulator.release());
+    return NO_ERROR;
+}
+// -----------------------------------------------------------------------------
+
+template<class Feed>
+int verifyEcdsaPacket(const PgpEcdsaPublicKey& key, const std::vector<unsigned char>& packet, Feed&& feed, bool* isValid)
+{
+    try
+    {
+        *isValid = false;
+        std::size_t pos = 0;
+        std::size_t length = 0;
+        unsigned char tag = 0;
+        if (!readPacketHeader(packet, pos, tag, length) || tag != PGP_TAG_SIGNATURE || length != packet.size() - pos)
+        {
+            return INVALID_DATA;
+        }
+        const auto parsed = parseSignaturePacketBody(std::vector<unsigned char>(packet.begin() + pos, packet.end()));
+        const auto& order = key.GetGroupParameters().GetSubgroupOrder();
+        const std::size_t width = order.ByteCount();
+        if (!parsed.valid || parsed.pkAlgorithm != PGP_ALGO_ECDSA || parsed.signatureMpiValue.empty() ||
+            parsed.signatureMpiValue2.empty() || parsed.signatureMpiValue.size() > width ||
+            parsed.signatureMpiValue2.size() > width || (width > 32 && parsed.hashAlgorithm == 8) ||
+            (width > 48 && parsed.hashAlgorithm == 9))
+        {
+            return INVALID_DATA;
+        }
+        std::vector<unsigned char> signature(width * 2, 0);
+        std::copy_backward(parsed.signatureMpiValue.begin(), parsed.signatureMpiValue.end(), signature.begin() + width);
+        std::copy_backward(parsed.signatureMpiValue2.begin(), parsed.signatureMpiValue2.end(), signature.end());
+        switch (parsed.hashAlgorithm)
+        {
+            case 8: return verifyEcdsa<CryptoPP::SHA256>(key, parsed, signature, feed, isValid);
+            case 9: return verifyEcdsa<CryptoPP::SHA384>(key, parsed, signature, feed, isValid);
+            case 10: return verifyEcdsa<CryptoPP::SHA512>(key, parsed, signature, feed, isValid);
+            default: return INVALID_DATA;
+        }
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+bool verifyEcdsaDocument(const PgpEcdsaPublicKey& key, const std::vector<unsigned char>& document, const std::vector<unsigned char>& signature, bool* valid)
+{
+    return verifyEcdsaPacket(key, signature, [&](CryptoPP::PK_MessageAccumulator& accumulator)
+    {
+        if (!document.empty())
+        {
+            accumulator.Update(document.data(), document.size());
+        }
+        return NO_ERROR;
+    }, valid) == NO_ERROR;
+}
+// -----------------------------------------------------------------------------
+
+template<class Hash, class Feed>
+int signPrimePacket(const PgpOwnPrimeKey& key, unsigned char type, const std::vector<unsigned char>& extra,
+                    const unsigned char issuer[8], Feed&& feed, std::vector<unsigned char>& output)
+{
+    typename CryptoPP::ECDSA<CryptoPP::ECP, Hash>::Signer signer(key.secret);
+    CryptoPP::AutoSeededRandomPool rng;
+    std::unique_ptr<CryptoPP::PK_MessageAccumulator> accumulator(signer.NewSignatureAccumulator(rng));
+    Hash digest;
+    const int status = feed(*accumulator, digest);
+    if (status != NO_ERROR)
+    {
+        return status;
+    }
+
+    std::vector<unsigned char> hashed;
+    std::vector<unsigned char> timestamp;
+    appendBigEndian32(timestamp, static_cast<std::uint32_t>(std::time(nullptr)));
+    appendSubpacket(hashed, 2, timestamp);
+    appendAll(hashed, extra);
+
+    std::vector<unsigned char> body{4, type, PGP_ALGO_ECDSA, key.hash};
+    appendBigEndian16(body, static_cast<std::uint16_t>(hashed.size()));
+    appendAll(body, hashed);
+    auto trailer = body;
+    trailer.insert(trailer.end(), {4, 0xFF});
+    appendBigEndian32(trailer, static_cast<std::uint32_t>(body.size()));
+    accumulator->Update(trailer.data(), trailer.size());
+    digest.Update(trailer.data(), trailer.size());
+
+    std::vector<unsigned char> signature(signer.MaxSignatureLength());
+    const auto length = signer.Sign(rng, accumulator.release(), signature.data());
+    if (length == 0 || length % 2 != 0)
+    {
+        return UNEXPECTED_ERROR;
+    }
+    unsigned char digestPrefix[2];
+    digest.TruncatedFinal(digestPrefix, sizeof(digestPrefix));
+    std::vector<unsigned char> unhashed;
+    appendSubpacket(unhashed, 16, {issuer, issuer + 8});
+    appendBigEndian16(body, static_cast<std::uint16_t>(unhashed.size()));
+    appendAll(body, unhashed);
+    body.insert(body.end(), digestPrefix, digestPrefix + sizeof(digestPrefix));
+    const auto half = length / 2;
+    appendAll(body, encodeMpi(CryptoPP::Integer(signature.data(), half)));
+    appendAll(body, encodeMpi(CryptoPP::Integer(signature.data() + half, half)));
+    output = writePacket(PGP_TAG_SIGNATURE, body);
+    return NO_ERROR;
+}
+// -----------------------------------------------------------------------------
+
+template<class Feed>
+int signPrimePacket(const PgpOwnPrimeKey& key, unsigned char type, const std::vector<unsigned char>& extra,
+                    const unsigned char issuer[8], Feed&& feed, std::vector<unsigned char>& output)
+{
+    switch (key.hash)
+    {
+        case 8: return signPrimePacket<CryptoPP::SHA256>(key, type, extra, issuer, feed, output);
+        case 9: return signPrimePacket<CryptoPP::SHA384>(key, type, extra, issuer, feed, output);
+        case 10: return signPrimePacket<CryptoPP::SHA512>(key, type, extra, issuer, feed, output);
+        default: return INVALID_DATA;
+    }
+}
+// -----------------------------------------------------------------------------
+
+std::vector<unsigned char> buildPrimeSignature(const PgpOwnPrimeKey& key, unsigned char type, const std::vector<unsigned char>& document, const std::vector<unsigned char>& extra, const unsigned char issuer[8])
+{
+    std::vector<unsigned char> packet;
+    signPrimePacket(key, type, extra, issuer, [&](auto& accumulator, auto& digest)
+    {
+        if (!document.empty())
+        {
+            accumulator.Update(document.data(), document.size());
+            digest.Update(document.data(), document.size());
+        }
+        return NO_ERROR;
+    }, packet);
+    return packet;
+}
+// -----------------------------------------------------------------------------
+
+std::shared_ptr<const PgpOwnPrimeKey> generatePrimeKey(const PgpPrimeCurve& curve, std::uint32_t created, bool encrypt)
+{
+    CryptoPP::AutoSeededRandomPool rng;
+    CryptoPP::DL_GroupParameters_EC<CryptoPP::ECP> parameters(curve.parameters);
+    auto key = std::make_shared<PgpOwnPrimeKey>();
+    key->secret.Initialize(rng, parameters);
+    key->hash = curve.hash;
+    PgpEcdsaPublicKey publicKey;
+    key->secret.MakePublicKey(publicKey);
+    std::vector<unsigned char> point(parameters.GetCurve().EncodedPointSize(false));
+    parameters.GetCurve().EncodePoint(point.data(), publicKey.GetPublicElement(), false);
+    key->publicBody.push_back(4);
+    appendBigEndian32(key->publicBody, created);
+    key->publicBody.push_back(encrypt ? PGP_ALGO_ECDH : PGP_ALGO_ECDSA);
+    key->publicBody.push_back(static_cast<unsigned char>(curve.oid.size()));
+    appendAll(key->publicBody, curve.oid);
+    appendAll(key->publicBody, encodeMpi(CryptoPP::Integer(point.data(), point.size())));
+    if (encrypt)
+    {
+        key->publicBody.insert(key->publicBody.end(), {3, 1, curve.hash, static_cast<unsigned char>(curve.hash - 1)});
+        key->ecdh = parsePrimeEcdhPublicKey(key->publicBody);
+        if (!key->ecdh)
+        {
+            return {};
+        }
+    }
+    return key;
+}
+// -----------------------------------------------------------------------------
+
+std::unique_ptr<CryptoPP::PK_Verifier> makeRsaVerifier(const CryptoPP::RSA::PublicKey& key, unsigned char hash)
+{
+    switch (hash)
+    {
+        case 8: return std::make_unique<CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA256>::Verifier>(key);
+        case 9: return std::make_unique<CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA384>::Verifier>(key);
+        case 10: return std::make_unique<CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA512>::Verifier>(key);
+        default: return {};
+    }
+}
+// -----------------------------------------------------------------------------
+
 bool verifySignaturePacket(const CryptoPP::RSA::PublicKey& verifyingKey, const std::vector<unsigned char>& documentData, const std::vector<unsigned char>& signaturePacketBytes, bool* isValid)
 {
     try
@@ -1886,8 +2309,35 @@ bool verifySignaturePacket(const CryptoPP::RSA::PublicKey& verifyingKey, const s
         }
 
         const std::vector<unsigned char> body(signaturePacketBytes.begin() + pos, signaturePacketBytes.begin() + pos + bodyLength);
+        if (!body.empty() && body[0] == 3)
+        {
+            if (body.size() < 21 || body[1] != 5 || body[2] != 0 || body[15] != PGP_ALGO_RSA || body[16] != 8)
+            {
+                return false;
+            }
+            std::size_t mpiPos = 19;
+            CryptoPP::Integer signature;
+            if (!readMpi(body, mpiPos, signature) || mpiPos != body.size() || signature >= verifyingKey.GetModulus())
+            {
+                return false;
+            }
+            auto hashed = documentData;
+            hashed.insert(hashed.end(), body.begin() + 2, body.begin() + 7);
+            unsigned char digest[CryptoPP::SHA256::DIGESTSIZE];
+            CryptoPP::SHA256().CalculateDigest(digest, hashed.data(), hashed.size());
+            if (digest[0] != body[17] || digest[1] != body[18])
+            {
+                *isValid = false;
+                return true;
+            }
+            std::vector<unsigned char> fixedSignature(rsaModulusByteLength(verifyingKey.GetModulus()));
+            signature.Encode(fixedSignature.data(), fixedSignature.size());
+            CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA256>::Verifier verifier(verifyingKey);
+            *isValid = verifier.VerifyMessage(hashed.data(), hashed.size(), fixedSignature.data(), fixedSignature.size());
+            return true;
+        }
         const ParsedSignature parsed = parseSignaturePacketBody(body);
-        if (!parsed.valid || parsed.pkAlgorithm != PGP_ALGO_RSA || parsed.hashAlgorithm != 8)
+        if (!parsed.valid || parsed.pkAlgorithm != PGP_ALGO_RSA)
         {
             return false;
         }
@@ -1897,7 +2347,7 @@ bool verifySignaturePacket(const CryptoPP::RSA::PublicKey& verifyingKey, const s
         toBeHashed.push_back(4);
         toBeHashed.push_back(parsed.signatureType);
         toBeHashed.push_back(1);
-        toBeHashed.push_back(8);
+        toBeHashed.push_back(parsed.hashAlgorithm);
         appendBigEndian16(toBeHashed, static_cast<std::uint16_t>(parsed.hashedSubpackets.size()));
         appendAll(toBeHashed, parsed.hashedSubpackets);
 
@@ -1909,10 +2359,14 @@ bool verifySignaturePacket(const CryptoPP::RSA::PublicKey& verifyingKey, const s
         const std::size_t fixedLength = rsaModulusByteLength(verifyingKey.GetModulus());
         std::vector<unsigned char> fixedSignature(fixedLength, 0);
         const CryptoPP::Integer sigInt(parsed.signatureMpiValue.data(), parsed.signatureMpiValue.size());
+        const auto verifier = makeRsaVerifier(verifyingKey, parsed.hashAlgorithm);
+        if (!verifier || sigInt >= verifyingKey.GetModulus())
+        {
+            return false;
+        }
         sigInt.Encode(fixedSignature.data(), fixedLength);
 
-        CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA256>::Verifier verifier(verifyingKey);
-        *isValid = verifier.VerifyMessage(toBeHashed.data(), toBeHashed.size(), fixedSignature.data(), fixedSignature.size());
+        *isValid = verifier->VerifyMessage(toBeHashed.data(), toBeHashed.size(), fixedSignature.data(), fixedSignature.size());
         return true;
     }
     catch (...)
@@ -2021,10 +2475,10 @@ std::vector<unsigned char> buildEd25519SignaturePacket(const unsigned char priva
 
 // Document shape for a 0x13 self-certification signature (RFC 4880 5.2.4) -- also reused verbatim
 // for a 0x30 certification-revocation signature, which signs the identical bytes.
-std::vector<unsigned char> buildUserIdCertificationDocument(const std::vector<unsigned char>& masterPubBody, const std::vector<unsigned char>& uidBody)
+std::vector<unsigned char> buildUserIdCertificationDocument(const std::vector<unsigned char>& masterPubBody, const std::vector<unsigned char>& uidBody, unsigned char subjectPrefix = 0xB4)
 {
     std::vector<unsigned char> document = buildKeyHashPrefix(masterPubBody);
-    document.push_back(0xB4);
+    document.push_back(subjectPrefix);
     appendBigEndian32(document, static_cast<std::uint32_t>(uidBody.size()));
     appendAll(document, uidBody);
     return document;
@@ -2205,17 +2659,68 @@ std::vector<std::string> splitAndCanonicalizeLines(const std::string& text)
 // Data, Sym. Encrypted Integrity Protected Data (AES-256-CFB, zero IV, SHA-1 MDC).
 // ================================================================================================
 
-// Session key length (16/24/32 octets) for one of SetSymmetricCipherPreference's RFC 4880 section
-// 9.3 cipher algorithm octets -- 7/8/9 are AES-128/192/256; any other value (not currently
-// reachable from CPgpEngine's own encrypt paths, which only ever pass 7/8/9) falls back to 32,
-// this engine's original fixed size.
 std::size_t pgpSymmetricSessionKeyLength(const unsigned char cipherAlgorithmOctet)
 {
     switch (cipherAlgorithmOctet)
     {
-        case 7: return 16;
-        case 8: return 24;
-        default: return 32;
+        case PGP_SYMMETRIC_IDEA:
+        case PGP_SYMMETRIC_CAST5:
+        case PGP_SYMMETRIC_BLOWFISH:
+        case PGP_SYMMETRIC_AES128:
+        case PGP_SYMMETRIC_CAMELLIA128:
+            return 16;
+        case PGP_SYMMETRIC_TRIPLEDES:
+        case PGP_SYMMETRIC_AES192:
+        case PGP_SYMMETRIC_CAMELLIA192:
+            return 24;
+        case PGP_SYMMETRIC_AES256:
+        case PGP_SYMMETRIC_TWOFISH:
+        case PGP_SYMMETRIC_CAMELLIA256:
+            return 32;
+        default:
+            return 0;
+    }
+}
+// -----------------------------------------------------------------------------
+
+std::size_t pgpMessageBlockSize(unsigned char algorithm)
+{
+    return algorithm <= PGP_SYMMETRIC_BLOWFISH ? 8 : 16;
+}
+// -----------------------------------------------------------------------------
+
+template<bool Encrypt, typename Cipher>
+std::unique_ptr<CryptoPP::StreamTransformation> makePgpCfb(const unsigned char* key, std::size_t keySize)
+{
+    using Mode = CryptoPP::CFB_Mode<Cipher>;
+    using Direction = std::conditional_t<Encrypt, typename Mode::Encryption, typename Mode::Decryption>;
+    auto cfb = std::make_unique<Direction>();
+    const unsigned char iv[Cipher::BLOCKSIZE]{};
+    cfb->SetKeyWithIV(key, keySize, iv, sizeof(iv));
+    return cfb;
+}
+// -----------------------------------------------------------------------------
+
+template<bool Encrypt>
+std::unique_ptr<CryptoPP::StreamTransformation> makePgpMessageCfb(unsigned char algorithm, const unsigned char* key, std::size_t keySize)
+{
+    switch (algorithm)
+    {
+        case PGP_SYMMETRIC_IDEA: return makePgpCfb<Encrypt, CryptoPP::IDEA>(key, keySize);
+        case PGP_SYMMETRIC_TRIPLEDES: return makePgpCfb<Encrypt, CryptoPP::DES_EDE3>(key, keySize);
+        case PGP_SYMMETRIC_CAST5: return makePgpCfb<Encrypt, CryptoPP::CAST128>(key, keySize);
+        case PGP_SYMMETRIC_BLOWFISH: return makePgpCfb<Encrypt, CryptoPP::Blowfish>(key, keySize);
+        case PGP_SYMMETRIC_AES128:
+        case PGP_SYMMETRIC_AES192:
+        case PGP_SYMMETRIC_AES256:
+            return makePgpCfb<Encrypt, CryptoPP::AES>(key, keySize);
+        case PGP_SYMMETRIC_TWOFISH: return makePgpCfb<Encrypt, CryptoPP::Twofish>(key, keySize);
+        case PGP_SYMMETRIC_CAMELLIA128:
+        case PGP_SYMMETRIC_CAMELLIA192:
+        case PGP_SYMMETRIC_CAMELLIA256:
+            return makePgpCfb<Encrypt, CryptoPP::Camellia>(key, keySize);
+        default:
+            return nullptr;
     }
 }
 // -----------------------------------------------------------------------------
@@ -2226,6 +2731,31 @@ std::size_t pgpSymmetricSessionKeyLength(const unsigned char cipherAlgorithmOcte
 // algorithm this session key is actually for (see SetSymmetricCipherPreference) -- embedded
 // plaintext-side-by-side with the key itself inside the PKESK's own encrypted blob (RFC 4880
 // section 5.1), so the recipient's decrypt path can select the matching cipher/key length.
+std::vector<unsigned char> derivePrimeEcdhKek(const PgpPrimeEcdhPublicKey& peer, const CryptoPP::SecByteBlock& sharedSecret, const unsigned char fingerprint[20])
+{
+    auto param = peer.oid;
+    param.insert(param.end(), {PGP_ALGO_ECDH, 3, 1, peer.hash, peer.wrap});
+    constexpr char label[] = "Anonymous Sender    ";
+    param.insert(param.end(), label, label + sizeof(label) - 1);
+    param.insert(param.end(), fingerprint, fingerprint + 20);
+    const unsigned char counter[] = {0, 0, 0, 1};
+    std::unique_ptr<CryptoPP::HashTransformation> hash;
+    switch (peer.hash)
+    {
+        case 8: hash = std::make_unique<CryptoPP::SHA256>(); break;
+        case 9: hash = std::make_unique<CryptoPP::SHA384>(); break;
+        case 10: hash = std::make_unique<CryptoPP::SHA512>(); break;
+        default: return {};
+    }
+    hash->Update(counter, sizeof(counter));
+    hash->Update(sharedSecret.data(), sharedSecret.size());
+    hash->Update(param.data(), param.size());
+    std::vector<unsigned char> kek(pgpSymmetricSessionKeyLength(peer.wrap));
+    hash->TruncatedFinal(kek.data(), kek.size());
+    return kek;
+}
+// -----------------------------------------------------------------------------
+
 std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecipient& recipient, const unsigned char* sessionKey, const std::size_t sessionKeyLength, const unsigned char cipherAlgorithmOctet)
 {
     try
@@ -2262,23 +2792,44 @@ std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecip
         }
         else
         {
-            CryptoPP::x25519 dh;
-            unsigned char ephemeralPrivateKey[32];
-            unsigned char ephemeralPublicKey[32];
-            dh.GeneratePrivateKey(rng, ephemeralPrivateKey);
-            dh.GeneratePublicKey(rng, ephemeralPrivateKey, ephemeralPublicKey);
-
-            unsigned char sharedSecret[32];
-            if (!dh.Agree(sharedSecret, ephemeralPrivateKey, recipient.x25519PublicKey))
+            std::vector<unsigned char> ephemeralMpi;
+            std::vector<unsigned char> kek;
+            if (recipient.ecdhKey)
             {
-                return std::vector<unsigned char>();
+                const auto& peer = *recipient.ecdhKey;
+                const auto& parameters = peer.key->GetGroupParameters();
+                CryptoPP::ECDH<CryptoPP::ECP>::Domain dh(parameters);
+                CryptoPP::SecByteBlock privateKey(dh.PrivateKeyLength());
+                std::vector<unsigned char> ephemeral(dh.PublicKeyLength());
+                std::vector<unsigned char> publicKey(dh.PublicKeyLength());
+                parameters.GetCurve().EncodePoint(publicKey.data(), peer.key->GetPublicElement(), false);
+                dh.GenerateKeyPair(rng, privateKey.data(), ephemeral.data());
+                CryptoPP::SecByteBlock shared(dh.AgreedValueLength());
+                if (!dh.Agree(shared.data(), privateKey.data(), publicKey.data()))
+                {
+                    return {};
+                }
+                kek = derivePrimeEcdhKek(peer, shared, recipient.x25519Fingerprint);
+                ephemeralMpi = encodeMpi(CryptoPP::Integer(ephemeral.data(), ephemeral.size()));
             }
-
-            const std::vector<unsigned char> param = buildEcdhKdfParam(recipient.x25519Fingerprint);
-            const std::vector<unsigned char> kek = computeEcdhKek(sharedSecret, param, 16);
-            if (kek.size() != 16)
+            else
             {
-                return std::vector<unsigned char>();
+                CryptoPP::x25519 dh;
+                unsigned char ephemeralPrivateKey[32];
+                unsigned char ephemeralPublicKey[32];
+                dh.GenerateKeyPair(rng, ephemeralPrivateKey, ephemeralPublicKey);
+                unsigned char sharedSecret[32];
+                if (!dh.Agree(sharedSecret, ephemeralPrivateKey, recipient.x25519PublicKey))
+                {
+                    return {};
+                }
+                const auto param = buildEcdhKdfParam(recipient.x25519Fingerprint);
+                kek = computeEcdhKek(sharedSecret, param, 16);
+                ephemeralMpi = encodeNativePointMpi(ephemeralPublicKey);
+            }
+            if (kek.empty())
+            {
+                return {};
             }
 
             // RFC 6637 section 8: PKCS#5-pad sessionKeyPlain to a multiple of 8 octets before
@@ -2300,7 +2851,7 @@ std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecip
             pkeskBody.push_back(3);
             pkeskBody.insert(pkeskBody.end(), recipient.x25519KeyId, recipient.x25519KeyId + 8);
             pkeskBody.push_back(PGP_ALGO_ECDH);
-            appendAll(pkeskBody, encodeNativePointMpi(ephemeralPublicKey));
+            appendAll(pkeskBody, ephemeralMpi);
             pkeskBody.push_back(static_cast<unsigned char>(wrapped.size()));
             appendAll(pkeskBody, wrapped);
             return writePacket(PGP_TAG_PKESK, pkeskBody);
@@ -2316,10 +2867,7 @@ std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecip
 // One PKESK packet per entry in `recipients` (all wrapping the SAME randomly generated session
 // key), followed by one shared SEIP packet -- the multi-recipient extension of what used to be
 // buildEncryptedMessage(single RSA recipient); recipients.size()==1 with a single RSA entry
-// reproduces that exact original single-recipient wire format byte-for-byte. cipherAlgorithmOctet
-// selects the symmetric cipher per SetSymmetricCipherPreference (default 9/AES-256, this engine's
-// original fixed behavior); CryptoPP::AES itself already covers all three AES key sizes via
-// SetKeyWithIV's keyLength argument, so only the session key length actually varies here.
+// produces the same packet layout. The cipher controls the session-key and CFB prefix sizes.
 bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, const unsigned char* plaintext, const std::size_t plaintextSize, std::vector<unsigned char>& out)
 {
     try
@@ -2330,6 +2878,8 @@ bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipien
         }
         CryptoPP::AutoSeededRandomPool rng;
         const std::size_t sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithmOctet);
+        const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
+        const auto prefixSize = blockSize + 2;
 
         std::vector<unsigned char> literalBody;
         literalBody.push_back('b');
@@ -2356,12 +2906,12 @@ bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipien
         rng.GenerateBlock(sessionKey, sessionKeyLength);
 
         unsigned char prefix[18];
-        rng.GenerateBlock(prefix, 16);
-        prefix[16] = prefix[14];
-        prefix[17] = prefix[15];
+        rng.GenerateBlock(prefix, blockSize);
+        prefix[blockSize] = prefix[blockSize - 2];
+        prefix[blockSize + 1] = prefix[blockSize - 1];
 
         std::vector<unsigned char> plainForCfb;
-        plainForCfb.insert(plainForCfb.end(), prefix, prefix + 18);
+        plainForCfb.insert(plainForCfb.end(), prefix, prefix + prefixSize);
         appendAll(plainForCfb, compressedPacket);
 
         unsigned char mdcHash[20];
@@ -2377,11 +2927,8 @@ bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipien
 
         std::vector<unsigned char> cfbCiphertext(plainForCfb.size());
         {
-            unsigned char zeroIv[16];
-            std::memset(zeroIv, 0, 16);
-            CryptoPP::CFB_Mode<CryptoPP::AES>::Encryption enc;
-            enc.SetKeyWithIV(sessionKey, sessionKeyLength, zeroIv, 16);
-            enc.ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
+            const auto enc = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
+            enc->ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
         }
 
         std::vector<unsigned char> seipBody;
@@ -2453,6 +3000,45 @@ void selectActiveSigningKeyMaterial(const std::vector<PgpOwnSubkey>& ownSubkeys,
 // is ignored) -- same dual-parameter convention buildSignaturePacket/buildEd25519SignaturePacket's
 // callers already use elsewhere in this file (e.g. GenerateKeyPair's own RSA-vs-EdDSA branch).
 // cipherAlgorithmOctet -- see buildEncryptedMessageMultiRecipient's own comment above.
+const PgpOwnPrimeKey* selectPrimeSigningKey(const std::vector<PgpOwnSubkey>& subkeys, const PgpOwnPrimeKey* master, unsigned char keyId[8])
+{
+    if (!master)
+    {
+        return nullptr;
+    }
+    const auto now = static_cast<std::uint64_t>(std::time(nullptr));
+    for (auto it = subkeys.rbegin(); it != subkeys.rend(); ++it)
+    {
+        if (it->primeKey && !it->primeKey->ecdh && !it->isRevoked && (it->keyFlags & 0x02) != 0 &&
+            (it->expirationSeconds == 0 || static_cast<std::uint64_t>(it->creationTime) + it->expirationSeconds > now))
+        {
+            std::memcpy(keyId, it->keyId, 8);
+            return it->primeKey.get();
+        }
+    }
+    return master;
+}
+// -----------------------------------------------------------------------------
+
+bool appendPrimeCrossCertification(const PgpOwnSubkey& subkey, const std::vector<unsigned char>& document, std::vector<unsigned char>& hashed)
+{
+    if (!subkey.primeKey || subkey.primeKey->ecdh || (subkey.keyFlags & 0x02) == 0)
+    {
+        return true;
+    }
+    const auto signature = buildPrimeSignature(*subkey.primeKey, 0x19, document, {}, subkey.keyId);
+    std::size_t pos = 0;
+    std::size_t length = 0;
+    unsigned char tag = 0;
+    if (!readPacketHeader(signature, pos, tag, length) || tag != PGP_TAG_SIGNATURE || length != signature.size() - pos)
+    {
+        return false;
+    }
+    appendSubpacket(hashed, 32, {signature.begin() + pos, signature.end()});
+    return true;
+}
+// -----------------------------------------------------------------------------
+
 bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionRecipient>& recipients,
                                                 const PgpKeyAlgorithm signingKeyAlgorithm,
                                                 const CryptoPP::RSA::PrivateKey& rsaSigningKey,
@@ -2460,7 +3046,7 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
                                                 const unsigned char signingKeyId[8],
                                                 const unsigned char cipherAlgorithmOctet,
                                                 const unsigned char* plaintext, const std::size_t plaintextSize,
-                                                std::vector<unsigned char>& out)
+                                                std::vector<unsigned char>& out, const PgpOwnPrimeKey* primeSigner)
 {
     try
     {
@@ -2470,11 +3056,13 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
         }
         CryptoPP::AutoSeededRandomPool rng;
         const std::size_t sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithmOctet);
+        const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
+        const auto prefixSize = blockSize + 2;
 
         const std::vector<unsigned char> documentData(plaintext, plaintext + plaintextSize);
 
-        const unsigned char sigHashAlgorithm = (signingKeyAlgorithm == PGP_KEY_ALGORITHM_RSA) ? 8 : 10;
-        const unsigned char sigPubkeyAlgorithm = (signingKeyAlgorithm == PGP_KEY_ALGORITHM_RSA) ? 1 : PGP_ALGO_EDDSA;
+        const unsigned char sigHashAlgorithm = primeSigner ? primeSigner->hash : (signingKeyAlgorithm == PGP_KEY_ALGORITHM_RSA) ? 8 : 10;
+        const unsigned char sigPubkeyAlgorithm = primeSigner ? PGP_ALGO_ECDSA : (signingKeyAlgorithm == PGP_KEY_ALGORITHM_RSA) ? 1 : PGP_ALGO_EDDSA;
         const std::vector<unsigned char> onePassSigPacket =
             buildOnePassSignaturePacket(0x00, sigHashAlgorithm, sigPubkeyAlgorithm, signingKeyId, true);
         if (onePassSigPacket.empty())
@@ -2492,7 +3080,7 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
         }
         const std::vector<unsigned char> literalPacket = writePacket(PGP_TAG_LITERAL_DATA, literalBody);
 
-        const std::vector<unsigned char> sigPacket = (signingKeyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+        const std::vector<unsigned char> sigPacket = primeSigner ? buildPrimeSignature(*primeSigner, 0x00, documentData, {}, signingKeyId) : (signingKeyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
             buildSignaturePacket(rsaSigningKey, 0x00, documentData, std::vector<unsigned char>(), signingKeyId) :
             buildEd25519SignaturePacket(ed25519SigningKey, 0x00, documentData, std::vector<unsigned char>(), signingKeyId);
         if (sigPacket.empty())
@@ -2520,12 +3108,12 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
         rng.GenerateBlock(sessionKey, sessionKeyLength);
 
         unsigned char prefix[18];
-        rng.GenerateBlock(prefix, 16);
-        prefix[16] = prefix[14];
-        prefix[17] = prefix[15];
+        rng.GenerateBlock(prefix, blockSize);
+        prefix[blockSize] = prefix[blockSize - 2];
+        prefix[blockSize + 1] = prefix[blockSize - 1];
 
         std::vector<unsigned char> plainForCfb;
-        plainForCfb.insert(plainForCfb.end(), prefix, prefix + 18);
+        plainForCfb.insert(plainForCfb.end(), prefix, prefix + prefixSize);
         appendAll(plainForCfb, compressedPacket);
 
         unsigned char mdcHash[20];
@@ -2541,11 +3129,8 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
 
         std::vector<unsigned char> cfbCiphertext(plainForCfb.size());
         {
-            unsigned char zeroIv[16];
-            std::memset(zeroIv, 0, 16);
-            CryptoPP::CFB_Mode<CryptoPP::AES>::Encryption enc;
-            enc.SetKeyWithIV(sessionKey, sessionKeyLength, zeroIv, 16);
-            enc.ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
+            const auto enc = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
+            enc->ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
         }
 
         std::vector<unsigned char> seipBody;
@@ -2593,7 +3178,58 @@ bool bzip2DecompressBuffer(const std::vector<unsigned char>& input, std::vector<
 // full bytes (header+body, ready for verifySignaturePacket/verifyEd25519SignaturePacket) -- returns
 // false if none is present, since a plain encrypted-only message is a structural mismatch for
 // those two methods.
-bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::RSA::PrivateKey& ownRsaSubkey, const unsigned char ownX25519PrivateKey[32], const unsigned char ownSubkeyFingerprint[20], const unsigned char ownSubkeyKeyId[8], const std::vector<unsigned char>& inputMessage, std::vector<unsigned char>& outPlaintext, std::vector<unsigned char>* outSignaturePacket = nullptr)
+bool unwrapPrimeEcdhSession(const PgpOwnPrimeKey& key, const unsigned char fingerprint[20], const std::vector<unsigned char>& message,
+                            std::size_t pos, std::size_t end, std::vector<unsigned char>& session)
+{
+    if (!key.ecdh || end - pos < 3)
+    {
+        return false;
+    }
+    const auto& parameters = key.secret.GetGroupParameters();
+    CryptoPP::ECDH<CryptoPP::ECP>::Domain dh(parameters);
+    const auto bits = readBigEndian16(message, pos);
+    pos += 2;
+    const std::size_t pointSize = (bits + 7) / 8;
+    if (pointSize != dh.PublicKeyLength() || pointSize >= end - pos || message[pos] != 4 ||
+        bits != (pointSize - 1) * 8 + 3)
+    {
+        return false;
+    }
+    const auto* point = message.data() + pos;
+    pos += pointSize;
+    const auto wrappedSize = message[pos++];
+    if (wrappedSize != end - pos)
+    {
+        return false;
+    }
+
+    CryptoPP::SecByteBlock scalar(dh.PrivateKeyLength());
+    key.secret.GetPrivateExponent().Encode(scalar.data(), scalar.size());
+    CryptoPP::SecByteBlock shared(dh.AgreedValueLength());
+    if (!dh.Agree(shared.data(), scalar.data(), point))
+    {
+        return false;
+    }
+    const auto kek = derivePrimeEcdhKek(*key.ecdh, shared, fingerprint);
+    const std::vector<unsigned char> wrapped(message.begin() + pos, message.begin() + end);
+    std::vector<unsigned char> plain;
+    if (kek.empty() || !aesKeyUnwrap(kek.data(), kek.size(), wrapped, plain) || plain.empty())
+    {
+        return false;
+    }
+    const auto padding = plain.back();
+    if (padding == 0 || padding > plain.size() ||
+        !std::all_of(plain.end() - padding, plain.end(), [&](unsigned char byte) { return byte == padding; }))
+    {
+        return false;
+    }
+    plain.resize(plain.size() - padding);
+    session = std::move(plain);
+    return true;
+}
+// -----------------------------------------------------------------------------
+
+bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::RSA::PrivateKey& ownRsaSubkey, const unsigned char ownX25519PrivateKey[32], const unsigned char ownSubkeyFingerprint[20], const unsigned char ownSubkeyKeyId[8], const std::vector<unsigned char>& inputMessage, std::vector<unsigned char>& outPlaintext, std::vector<unsigned char>* outSignaturePacket = nullptr, const PgpOwnPrimeKey* primeKey = nullptr)
 {
     try
     {
@@ -2673,6 +3309,10 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
                         found = true;
                     }
                 }
+                else if (primeKey)
+                {
+                    found = unwrapPrimeEcdhSession(*primeKey, ownSubkeyFingerprint, message, p, pkeskEnd, sessionPlain);
+                }
                 else
                 {
                     unsigned char ephemeralPublicKey[32];
@@ -2715,22 +3355,13 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
         {
             return false;
         }
-        // v1 always PRODUCES AES-256 (see buildEncryptedMessageMultiRecipient), but real-world
-        // senders (verified against GnuPG 2.5.21, which defaults to AES-128 for a recipient key
-        // with no advertised preference) may choose any AES family member -- accept all three to
-        // decrypt their messages, not just our own.
-        std::size_t sessionKeyLength = 0;
-        switch (sessionPlain[0])
-        {
-            case 7: sessionKeyLength = 16; break;
-            case 8: sessionKeyLength = 24; break;
-            case 9: sessionKeyLength = 32; break;
-            default: return false;
-        }
-        if (sessionPlain.size() != 1 + sessionKeyLength + 2)
+        const auto cipherAlgorithm = sessionPlain[0];
+        const auto sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithm);
+        if (sessionKeyLength == 0 || sessionPlain.size() != 1 + sessionKeyLength + 2)
         {
             return false;
         }
+        const auto prefixSize = pgpMessageBlockSize(cipherAlgorithm) + 2;
         std::vector<unsigned char> sessionKey(sessionKeyLength);
         std::memcpy(sessionKey.data(), &sessionPlain[1], sessionKeyLength);
         unsigned int checksum = 0;
@@ -2759,14 +3390,11 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
 
         std::vector<unsigned char> plainForCfb(encLength);
         {
-            unsigned char zeroIv[16];
-            std::memset(zeroIv, 0, 16);
-            CryptoPP::CFB_Mode<CryptoPP::AES>::Decryption dec;
-            dec.SetKeyWithIV(sessionKey.data(), sessionKey.size(), zeroIv, 16);
-            dec.ProcessData(plainForCfb.data(), encStart, encLength);
+            const auto dec = makePgpMessageCfb<false>(cipherAlgorithm, sessionKey.data(), sessionKey.size());
+            dec->ProcessData(plainForCfb.data(), encStart, encLength);
         }
 
-        if (plainForCfb.size() < 18 + 2 + 20)
+        if (plainForCfb.size() < prefixSize + 2 + 20)
         {
             return false;
         }
@@ -2786,14 +3414,14 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
         // The packet nested inside the SEIP body (a Compressed Data or Literal Data packet) may use
         // partial-body-length framing of its own, independently of the SEIP's -- GnuPG does exactly
         // that for the Literal Data packet when its own input size is unknown (piped stdin). Splice
-        // that one back together too, over the body region only (18-byte CFB prefix skipped, MDC
+        // that one back together too, over the body region only (CFB prefix skipped, MDC
         // trailer excluded); when nothing needs splicing the decrypted buffer is parsed in place as
         // before.
         std::vector<unsigned char> reassembledInner;
-        const bool innerReassembled = reassemblePartialBodyLengthRange(plainForCfb, 18, mdcTagOffset, reassembledInner);
+        const bool innerReassembled = reassemblePartialBodyLengthRange(plainForCfb, prefixSize, mdcTagOffset, reassembledInner);
         const std::vector<unsigned char>& innerData = innerReassembled ? reassembledInner : plainForCfb;
 
-        std::size_t innerPos = innerReassembled ? 0 : 18;
+        std::size_t innerPos = innerReassembled ? 0 : prefixSize;
         const std::size_t innerEnd = innerReassembled ? reassembledInner.size() : mdcTagOffset;
         unsigned char innerTag = 0;
         std::size_t innerLength = 0;
@@ -2948,6 +3576,8 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
         }
         CryptoPP::AutoSeededRandomPool rng;
         const std::size_t sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithmOctet);
+        const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
+        const auto prefixSize = blockSize + 2;
 
         unsigned char sessionKey[32];
         rng.GenerateBlock(sessionKey, sessionKeyLength);
@@ -2977,7 +3607,7 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
         appendBigEndian32(literalPrefix, 0);
 
         const std::size_t innerContentLength = literalHeader.size() + literalBodyLength;
-        const std::size_t plainForCfbLength = 18 + innerContentLength + 2 + 20;
+        const std::size_t plainForCfbLength = prefixSize + innerContentLength + 2 + 20;
         const std::size_t seipBodyLength = 1 + plainForCfbLength;
 
         std::vector<unsigned char> seipHeader;
@@ -2993,28 +3623,25 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
             return FILE_IO_ERROR;
         }
 
-        unsigned char zeroIv[16];
-        std::memset(zeroIv, 0, 16);
-        CryptoPP::CFB_Mode<CryptoPP::AES>::Encryption cfb;
-        cfb.SetKeyWithIV(sessionKey, sessionKeyLength, zeroIv, 16);
+        const auto cfb = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
         CryptoPP::SHA1 mdc;
 
         unsigned char prefix[18];
-        rng.GenerateBlock(prefix, 16);
-        prefix[16] = prefix[14];
-        prefix[17] = prefix[15];
+        rng.GenerateBlock(prefix, blockSize);
+        prefix[blockSize] = prefix[blockSize - 2];
+        prefix[blockSize + 1] = prefix[blockSize - 1];
 
         unsigned char prefixCipher[18];
-        mdc.Update(prefix, 18);
-        cfb.ProcessData(prefixCipher, prefix, 18);
-        if (!writeFileExact(outputFileHandle, prefixCipher, 18))
+        mdc.Update(prefix, prefixSize);
+        cfb->ProcessData(prefixCipher, prefix, prefixSize);
+        if (!writeFileExact(outputFileHandle, prefixCipher, static_cast<DWORD>(prefixSize)))
         {
             return FILE_IO_ERROR;
         }
 
         std::vector<unsigned char> literalHeaderCipher(literalHeader.size());
         mdc.Update(literalHeader.data(), literalHeader.size());
-        cfb.ProcessData(literalHeaderCipher.data(), literalHeader.data(), literalHeader.size());
+        cfb->ProcessData(literalHeaderCipher.data(), literalHeader.data(), literalHeader.size());
         if (!writeFileExact(outputFileHandle, literalHeaderCipher.data(), static_cast<DWORD>(literalHeaderCipher.size())))
         {
             return FILE_IO_ERROR;
@@ -3022,7 +3649,7 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
 
         std::vector<unsigned char> literalPrefixCipher(literalPrefix.size());
         mdc.Update(literalPrefix.data(), literalPrefix.size());
-        cfb.ProcessData(literalPrefixCipher.data(), literalPrefix.data(), literalPrefix.size());
+        cfb->ProcessData(literalPrefixCipher.data(), literalPrefix.data(), literalPrefix.size());
         if (!writeFileExact(outputFileHandle, literalPrefixCipher.data(), static_cast<DWORD>(literalPrefixCipher.size())))
         {
             return FILE_IO_ERROR;
@@ -3044,7 +3671,7 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
             }
 
             mdc.Update(plainChunk.data(), bytesRead);
-            cfb.ProcessData(cipherChunk.data(), plainChunk.data(), bytesRead);
+            cfb->ProcessData(cipherChunk.data(), plainChunk.data(), bytesRead);
             if (!writeFileExact(outputFileHandle, cipherChunk.data(), bytesRead))
             {
                 return FILE_IO_ERROR;
@@ -3070,7 +3697,7 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
         std::memcpy(trailerPlain + 2, mdcDigest, 20);
 
         unsigned char trailerCipher[22];
-        cfb.ProcessData(trailerCipher, trailerPlain, 22);
+        cfb->ProcessData(trailerCipher, trailerPlain, 22);
         if (!writeFileExact(outputFileHandle, trailerCipher, 22))
         {
             return FILE_IO_ERROR;
@@ -3242,6 +3869,8 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
         }
         CryptoPP::AutoSeededRandomPool rng;
         const std::size_t sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithmOctet);
+        const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
+        const auto prefixSize = blockSize + 2;
 
         unsigned char sessionKey[32];
         rng.GenerateBlock(sessionKey, sessionKeyLength);
@@ -3264,7 +3893,7 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
         appendNewFormatLength(compressedHeader, compressedBodyLength);
 
         const std::size_t innerContentLength = compressedHeader.size() + compressedBodyLength;
-        const std::size_t plainForCfbLength = 18 + innerContentLength + 2 + 20;
+        const std::size_t plainForCfbLength = prefixSize + innerContentLength + 2 + 20;
         const std::size_t seipBodyLength = 1 + plainForCfbLength;
 
         std::vector<unsigned char> seipHeader;
@@ -3280,28 +3909,25 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
             return FILE_IO_ERROR;
         }
 
-        unsigned char zeroIv[16];
-        std::memset(zeroIv, 0, 16);
-        CryptoPP::CFB_Mode<CryptoPP::AES>::Encryption cfb;
-        cfb.SetKeyWithIV(sessionKey, sessionKeyLength, zeroIv, 16);
+        const auto cfb = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
         CryptoPP::SHA1 mdc;
 
         unsigned char prefix[18];
-        rng.GenerateBlock(prefix, 16);
-        prefix[16] = prefix[14];
-        prefix[17] = prefix[15];
+        rng.GenerateBlock(prefix, blockSize);
+        prefix[blockSize] = prefix[blockSize - 2];
+        prefix[blockSize + 1] = prefix[blockSize - 1];
 
         unsigned char prefixCipher[18];
-        mdc.Update(prefix, 18);
-        cfb.ProcessData(prefixCipher, prefix, 18);
-        if (!writeFileExact(outputFileHandle, prefixCipher, 18))
+        mdc.Update(prefix, prefixSize);
+        cfb->ProcessData(prefixCipher, prefix, prefixSize);
+        if (!writeFileExact(outputFileHandle, prefixCipher, static_cast<DWORD>(prefixSize)))
         {
             return FILE_IO_ERROR;
         }
 
         std::vector<unsigned char> compressedHeaderCipher(compressedHeader.size());
         mdc.Update(compressedHeader.data(), compressedHeader.size());
-        cfb.ProcessData(compressedHeaderCipher.data(), compressedHeader.data(), compressedHeader.size());
+        cfb->ProcessData(compressedHeaderCipher.data(), compressedHeader.data(), compressedHeader.size());
         if (!writeFileExact(outputFileHandle, compressedHeaderCipher.data(), static_cast<DWORD>(compressedHeaderCipher.size())))
         {
             return FILE_IO_ERROR;
@@ -3309,7 +3935,7 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
 
         unsigned char algorithmOctetCipher = 0;
         mdc.Update(&compressionAlgorithmOctet, 1);
-        cfb.ProcessData(&algorithmOctetCipher, &compressionAlgorithmOctet, 1);
+        cfb->ProcessData(&algorithmOctetCipher, &compressionAlgorithmOctet, 1);
         if (!writeFileExact(outputFileHandle, &algorithmOctetCipher, 1))
         {
             return FILE_IO_ERROR;
@@ -3338,7 +3964,7 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
             }
 
             mdc.Update(plainChunk.data(), bytesRead);
-            cfb.ProcessData(cipherChunk.data(), plainChunk.data(), bytesRead);
+            cfb->ProcessData(cipherChunk.data(), plainChunk.data(), bytesRead);
             if (!writeFileExact(outputFileHandle, cipherChunk.data(), bytesRead))
             {
                 return FILE_IO_ERROR;
@@ -3364,7 +3990,7 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
         std::memcpy(trailerPlain + 2, mdcDigest, 20);
 
         unsigned char trailerCipher[22];
-        cfb.ProcessData(trailerCipher, trailerPlain, 22);
+        cfb->ProcessData(trailerCipher, trailerPlain, 22);
         if (!writeFileExact(outputFileHandle, trailerCipher, 22))
         {
             return FILE_IO_ERROR;
@@ -3631,7 +4257,7 @@ int verifyFileStreaming(const CryptoPP::RSA::PublicKey& verifyingKey, HANDLE inp
         }
         const std::vector<unsigned char> body(signaturePacketBytes.begin() + pos, signaturePacketBytes.begin() + pos + bodyLength);
         const ParsedSignature parsed = parseSignaturePacketBody(body);
-        if (!parsed.valid)
+        if (!parsed.valid || parsed.pkAlgorithm != PGP_ALGO_RSA)
         {
             return INVALID_DATA;
         }
@@ -3640,7 +4266,7 @@ int verifyFileStreaming(const CryptoPP::RSA::PublicKey& verifyingKey, HANDLE inp
         trailerSuffix.push_back(4);
         trailerSuffix.push_back(parsed.signatureType);
         trailerSuffix.push_back(1);
-        trailerSuffix.push_back(8);
+        trailerSuffix.push_back(parsed.hashAlgorithm);
         appendBigEndian16(trailerSuffix, static_cast<std::uint16_t>(parsed.hashedSubpackets.size()));
         appendAll(trailerSuffix, parsed.hashedSubpackets);
         const std::size_t hashedPortionLength = 6 + parsed.hashedSubpackets.size();
@@ -3651,11 +4277,14 @@ int verifyFileStreaming(const CryptoPP::RSA::PublicKey& verifyingKey, HANDLE inp
         const std::size_t fixedLength = rsaModulusByteLength(verifyingKey.GetModulus());
         std::vector<unsigned char> fixedSignature(fixedLength, 0);
         const CryptoPP::Integer sigInt(parsed.signatureMpiValue.data(), parsed.signatureMpiValue.size());
+        const auto verifier = makeRsaVerifier(verifyingKey, parsed.hashAlgorithm);
+        if (!verifier || sigInt >= verifyingKey.GetModulus())
+        {
+            return INVALID_DATA;
+        }
         sigInt.Encode(fixedSignature.data(), fixedLength);
-
-        CryptoPP::RSASS<CryptoPP::PKCS1v15, CryptoPP::SHA256>::Verifier verifier(verifyingKey);
-        std::unique_ptr<CryptoPP::PK_MessageAccumulator> accumulator(verifier.NewVerificationAccumulator());
-        verifier.InputSignature(*accumulator, fixedSignature.data(), fixedSignature.size());
+        std::unique_ptr<CryptoPP::PK_MessageAccumulator> accumulator(verifier->NewVerificationAccumulator());
+        verifier->InputSignature(*accumulator, fixedSignature.data(), fixedSignature.size());
 
         std::vector<unsigned char> chunk(PGP_FILE_CHUNK_SIZE);
         unsigned long long processedBytes = 0;
@@ -3685,7 +4314,7 @@ int verifyFileStreaming(const CryptoPP::RSA::PublicKey& verifyingKey, HANDLE inp
         }
         accumulator->Update(trailerSuffix.data(), trailerSuffix.size());
 
-        *isValid = verifier.Verify(accumulator.release());
+        *isValid = verifier->Verify(accumulator.release());
         return NO_ERROR;
     }
     catch (...)
@@ -3698,6 +4327,7 @@ int verifyFileStreaming(const CryptoPP::RSA::PublicKey& verifyingKey, HANDLE inp
 struct DecryptFileHeader
 {
     bool ok;
+    unsigned char cipherAlgorithm = 0;
     std::vector<unsigned char> sessionKey;
     std::size_t encLength;
     std::vector<unsigned char> leftoverCipher;
@@ -3793,7 +4423,7 @@ bool scanPartialBodyTotalLength(HANDLE inputFileHandle, const unsigned long long
 // OTHER recipients before or after ours). Any ciphertext bytes read past the SEIP header in that
 // same prefix are returned in leftoverCipher so decryptSeipBodyStreaming can consume them before
 // reading more from the file.
-DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::RSA::PrivateKey& recipientPrivateKey, const unsigned char ownX25519PrivateKey[32], const unsigned char ownSubkeyFingerprint[20], const unsigned char ownSubkeyKeyId[8])
+DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::RSA::PrivateKey& recipientPrivateKey, const unsigned char ownX25519PrivateKey[32], const unsigned char ownSubkeyFingerprint[20], const unsigned char ownSubkeyKeyId[8], const PgpOwnPrimeKey* primeKey = nullptr)
 {
     DecryptFileHeader result;
     try
@@ -3843,7 +4473,11 @@ DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyA
                 pos = pkeskEnd;
                 continue;
             }
-            if (pkAlgo == PGP_ALGO_ECDH)
+            if (pkAlgo == PGP_ALGO_ECDH && primeKey)
+            {
+                found = unwrapPrimeEcdhSession(*primeKey, ownSubkeyFingerprint, buf, p, pkeskEnd, sessionPlain);
+            }
+            else if (pkAlgo == PGP_ALGO_ECDH)
             {
                 unsigned char ephemeralPublicKey[32];
                 if (readNativePointMpi(buf, p, ephemeralPublicKey) && p < pkeskEnd)
@@ -3913,18 +4547,13 @@ DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyA
             return result;
         }
 
-        std::size_t sessionKeyLength = 0;
-        switch (sessionPlain[0])
-        {
-            case 7: sessionKeyLength = 16; break;
-            case 8: sessionKeyLength = 24; break;
-            case 9: sessionKeyLength = 32; break;
-            default: return result;
-        }
-        if (sessionPlain.size() != 1 + sessionKeyLength + 2)
+        const auto cipherAlgorithm = sessionPlain[0];
+        const auto sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithm);
+        if (sessionKeyLength == 0 || sessionPlain.size() != 1 + sessionKeyLength + 2)
         {
             return result;
         }
+        result.cipherAlgorithm = cipherAlgorithm;
         std::vector<unsigned char> sessionKey(sessionKeyLength);
         std::memcpy(sessionKey.data(), &sessionPlain[1], sessionKeyLength);
         unsigned int checksum = 0;
@@ -4585,11 +5214,12 @@ bool bzip2DecompressBuffer(const std::vector<unsigned char>& input, std::vector<
 // body-length framing on the INNER packet (which GnuPG applies to the Literal Data packet when its
 // own input size is unknown) is handled separately, further down, since those chunk headers are
 // inside the encrypted -- and possibly compressed -- data rather than in the file's clear framing.
-int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned char>& leftoverCipher, const std::size_t encLength, const bool seipPartial, const std::size_t seipChunkRemaining, const bool seipFinalChunk, const unsigned char* sessionKey, const std::size_t sessionKeyLength, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData)
+int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned char>& leftoverCipher, const std::size_t encLength, const bool seipPartial, const std::size_t seipChunkRemaining, const bool seipFinalChunk, unsigned char cipherAlgorithm, const unsigned char* sessionKey, const std::size_t sessionKeyLength, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData)
 {
     try
     {
-        if (encLength < 18 + 6 + 22 || leftoverCipher.size() > encLength)
+        const auto prefixSize = pgpMessageBlockSize(cipherAlgorithm) + 2;
+        if (encLength < prefixSize + 6 + 22 || leftoverCipher.size() > encLength)
         {
             return INVALID_DATA;
         }
@@ -4597,10 +5227,7 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         std::size_t cipherChunkRemaining = seipChunkRemaining;
         bool cipherFinalChunk = seipFinalChunk;
 
-        unsigned char zeroIv[16];
-        std::memset(zeroIv, 0, 16);
-        CryptoPP::CFB_Mode<CryptoPP::AES>::Decryption cfb;
-        cfb.SetKeyWithIV(sessionKey, sessionKeyLength, zeroIv, 16);
+        const auto cfb = makePgpMessageCfb<false>(cipherAlgorithm, sessionKey, sessionKeyLength);
         CryptoPP::SHA1 mdc;
 
         const std::size_t mdcHashOffset = encLength - 20;
@@ -4610,7 +5237,7 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         std::vector<unsigned char> pending(leftoverCipher.size());
         if (!leftoverCipher.empty())
         {
-            cfb.ProcessData(pending.data(), leftoverCipher.data(), leftoverCipher.size());
+            cfb->ProcessData(pending.data(), leftoverCipher.data(), leftoverCipher.size());
         }
         std::size_t pendingPos = 0;
 
@@ -4676,7 +5303,7 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
                 }
                 const std::size_t oldSize = pending.size();
                 pending.resize(oldSize + bytesRead);
-                cfb.ProcessData(&pending[oldSize], cipherReadBuf.data(), bytesRead);
+                cfb->ProcessData(&pending[oldSize], cipherReadBuf.data(), bytesRead);
             }
             return true;
         };
@@ -4697,11 +5324,11 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
             pendingPos += count;
         };
 
-        if (!ensurePending(18))
+        if (!ensurePending(prefixSize))
         {
             return INVALID_DATA;
         }
-        consumeForHash(18);
+        consumeForHash(prefixSize);
 
         std::size_t innerHeaderLength = 0;
         unsigned char innerTag = 0;
@@ -4728,7 +5355,11 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         }
         const unsigned char innerFirst = pending[pendingPos];
         const bool innerIndeterminate = (innerFirst & 0xC0) == 0x80 && (innerFirst & 0x03) == 3;
-        consumeForHash(innerHeaderLength);
+        const bool uncompressedSigned = innerTag == PGP_TAG_ONE_PASS_SIG;
+        if (!uncompressedSigned)
+        {
+            consumeForHash(innerHeaderLength);
+        }
         if (innerIndeterminate)
         {
             if (streamPos > encLength - 22)
@@ -4792,27 +5423,34 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
             return !innerPartial || innerChunkRemaining >= prefixLength;
         };
 
-        if (innerTag == PGP_TAG_COMPRESSED_DATA)
+        if (innerTag == PGP_TAG_COMPRESSED_DATA || uncompressedSigned)
         {
-            if (innerBodyLength < 1 || (!innerPartial && innerBodyLength > mdcHashOffset - streamPos - 2))
+            unsigned char algorithm = 0;
+            std::size_t compressedRemaining = mdcHashOffset - streamPos - 2;
+            if (uncompressedSigned)
             {
-                return INVALID_DATA;
+                // Feed the entire uncompressed packet sequence, including the first header.
+                innerPartial = false;
             }
-            if (!ensurePending(1) || !innerPrefixFitsInChunk(1))
+            else
             {
-                return INVALID_DATA;
-            }
-            const unsigned char algorithm = pending[pendingPos];
-            consumeForHash(1);
-            if (innerPartial)
-            {
-                innerChunkRemaining -= 1;
+                if (innerBodyLength < 1 || (!innerPartial && innerBodyLength > compressedRemaining) ||
+                    !ensurePending(1) || !innerPrefixFitsInChunk(1))
+                {
+                    return INVALID_DATA;
+                }
+                algorithm = pending[pendingPos];
+                consumeForHash(1);
+                compressedRemaining = innerBodyLength - 1;
+                if (innerPartial)
+                {
+                    innerChunkRemaining -= 1;
+                }
             }
             if (algorithm > 3)
             {
                 return NOT_IMPLEMENTED;
             }
-            std::size_t compressedRemaining = innerBodyLength - 1;
             CryptoPP::ByteQueue* decodedQueue = new CryptoPP::ByteQueue();
             std::unique_ptr<CryptoPP::BufferedTransformation> inflator;
             std::vector<unsigned char> bzip2CompressedAccumulator; // only filled when algorithm == 3.
@@ -4843,6 +5481,10 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
             std::size_t literalBodyLength = 0;
             std::size_t contentRemaining = 0;
             unsigned long long processedBytes = 0;
+            std::size_t signaturesPending = 0;
+            bool lastOnePassSignature = false;
+            bool signatureHeaderParsed = false;
+            std::size_t signatureRemaining = 0;
             // Partial-body-length framing on the Literal Data packet that comes back out of the
             // decompressor -- what GnuPG emits whenever it streamed the plaintext in from a source
             // of unknown size (piped stdin). This is framing INSIDE the decompressed stream, so it
@@ -4883,12 +5525,41 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
                     {
                         return decodedPending.size() > 512 ? INVALID_DATA : NO_ERROR;
                     }
-                    if (tag != PGP_TAG_LITERAL_DATA)
+                    while (tag == PGP_TAG_ONE_PASS_SIG && !lastOnePassSignature)
+                    {
+                        // Version-3 One-Pass Signature packets have a fixed 13-byte body.
+                        if (isPartial || literalBodyLength != 13 ||
+                            ((decodedPending[0] & 0xC0) == 0x80 && (decodedPending[0] & 0x03) == 3))
+                        {
+                            return INVALID_DATA;
+                        }
+                        if (decodedPending.size() < pos + literalBodyLength)
+                        {
+                            return NO_ERROR;
+                        }
+                        if (decodedPending[pos] != 3 || decodedPending[pos + 12] > 1)
+                        {
+                            return INVALID_DATA;
+                        }
+                        lastOnePassSignature = decodedPending[pos + 12] == 1;
+                        ++signaturesPending;
+                        decodedPending.erase(decodedPending.begin(), decodedPending.begin() + pos + literalBodyLength);
+                        pos = 0;
+                        if (!readPacketHeader(decodedPending, pos, tag, literalBodyLength, static_cast<std::size_t>(-1), &isPartial))
+                        {
+                            return decodedPending.size() > 512 ? INVALID_DATA : NO_ERROR;
+                        }
+                    }
+                    if (tag != PGP_TAG_LITERAL_DATA || (signaturesPending > 0 && !lastOnePassSignature))
                     {
                         return INVALID_DATA;
                     }
                     const unsigned char first = decodedPending[0];
                     literalIndeterminate = (first & 0xC0) == 0x80 && (first & 0x03) == 3;
+                    if (lastOnePassSignature && literalIndeterminate)
+                    {
+                        return NOT_IMPLEMENTED;
+                    }
                     if (isPartial)
                     {
                         literalPartial = true;
@@ -4924,22 +5595,23 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
                     decodedPending.erase(decodedPending.begin(), decodedPending.begin() + literalHeaderEnd + prefixLength);
                     literalPrefixParsed = true;
                 }
-                if (!literalIndeterminate && decodedPending.size() > contentRemaining)
+                if (!lastOnePassSignature && !literalIndeterminate && decodedPending.size() > contentRemaining)
                 {
                     return INVALID_DATA;
                 }
-                if (!decodedPending.empty())
+                const std::size_t contentSize = literalIndeterminate ? decodedPending.size() : std::min(decodedPending.size(), contentRemaining);
+                if (contentSize > 0)
                 {
-                    if (!writeFileExact(outputFileHandle, decodedPending.data(), static_cast<DWORD>(decodedPending.size())))
+                    if (!writeFileExact(outputFileHandle, decodedPending.data(), static_cast<DWORD>(contentSize)))
                     {
                         return FILE_IO_ERROR;
                     }
-                    processedBytes += decodedPending.size();
+                    processedBytes += contentSize;
                     if (!literalIndeterminate)
                     {
-                        contentRemaining -= decodedPending.size();
+                        contentRemaining -= contentSize;
                     }
-                    decodedPending.clear();
+                    decodedPending.erase(decodedPending.begin(), decodedPending.begin() + contentSize);
                     if (onProgress)
                     {
                         const unsigned long long total = literalIndeterminate ? 0 : processedBytes + contentRemaining;
@@ -4948,6 +5620,49 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
                         {
                             return OPERATION_CANCELLED;
                         }
+                    }
+                }
+                // Dechunking leaves bytes after the final literal chunk in literalRawPending.
+                // Move them only after writing the literal bytes, so signature bytes never
+                // reach the plaintext output even when both packets arrive in one drain.
+                const bool literalComplete = literalPartial
+                    ? literalFinalChunk && literalChunkRemaining == 0
+                    : contentRemaining == 0;
+                if (lastOnePassSignature && literalComplete && !literalRawPending.empty())
+                {
+                    decodedPending.insert(decodedPending.end(), literalRawPending.begin(), literalRawPending.end());
+                    literalRawPending.clear();
+                }
+                while (lastOnePassSignature && literalComplete && !decodedPending.empty())
+                {
+                    if (signaturesPending == 0)
+                    {
+                        return INVALID_DATA;
+                    }
+                    if (!signatureHeaderParsed)
+                    {
+                        std::size_t pos = 0;
+                        unsigned char tag = 0;
+                        bool isPartial = false;
+                        if (!readPacketHeader(decodedPending, pos, tag, signatureRemaining, static_cast<std::size_t>(-1), &isPartial))
+                        {
+                            return decodedPending.size() > 512 ? INVALID_DATA : NO_ERROR;
+                        }
+                        if (tag != PGP_TAG_SIGNATURE || isPartial || signatureRemaining == 0 ||
+                            ((decodedPending[0] & 0xC0) == 0x80 && (decodedPending[0] & 0x03) == 3))
+                        {
+                            return INVALID_DATA;
+                        }
+                        decodedPending.erase(decodedPending.begin(), decodedPending.begin() + pos);
+                        signatureHeaderParsed = true;
+                    }
+                    const std::size_t take = std::min(decodedPending.size(), signatureRemaining);
+                    signatureRemaining -= take;
+                    decodedPending.erase(decodedPending.begin(), decodedPending.begin() + take);
+                    if (signatureRemaining == 0)
+                    {
+                        signatureHeaderParsed = false;
+                        --signaturesPending;
                     }
                 }
                 return NO_ERROR;
@@ -5055,6 +5770,10 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
                 {
                     return status != NO_ERROR ? status : INVALID_DATA;
                 }
+            }
+            if (signaturesPending != 0)
+            {
+                return INVALID_DATA;
             }
             // A partial-body-length literal packet must have ended on its terminating chunk with
             // every framed octet accounted for -- otherwise the message was truncated. Checked once
@@ -5200,6 +5919,9 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
 
 struct ParsedPeerPublicKeyBlock
 {
+    std::shared_ptr<const PgpEcdsaPublicKey> masterEcdsa;
+    std::vector<unsigned char> masterBody;
+    std::vector<PgpEncryptionRecipient> adsks;
     bool haveMaster;
     PgpKeyAlgorithm masterAlgorithm;
     CryptoPP::RSA::PublicKey masterRsaKey;
@@ -5207,6 +5929,7 @@ struct ParsedPeerPublicKeyBlock
     unsigned char masterKeyId[8];
     unsigned char masterFingerprint[20];
 
+    std::shared_ptr<const PgpPrimeEcdhPublicKey> ecdhKey;
     bool haveSubkey;
     PgpKeyAlgorithm subkeyAlgorithm;
     CryptoPP::RSA::PublicKey subkeyRsaKey;
@@ -5259,7 +5982,7 @@ bool decodeKeyBlockToBinary(const unsigned char* keyBlockBuffer, const int keyBl
 // inspectSignaturePacketBody/PgpInspectedSignature machinery further down this file (it is defined
 // textually AFTER parsePeerPublicKeyBlock, which would need a forward declaration) -- RFC 4880
 // 5.2.3.1's subpacket length encoding is small enough to inline directly here.
-bool scanSignatureHashedSubpackets(const std::vector<unsigned char>& body, unsigned char& signatureTypeOut, bool& haveKeyFlagsOut, unsigned char& keyFlagsOut, bool& haveExpirationOut, std::uint32_t& expirationSecondsOut)
+bool scanSignatureHashedSubpackets(const std::vector<unsigned char>& body, unsigned char& signatureTypeOut, bool& haveKeyFlagsOut, unsigned char& keyFlagsOut, bool& haveExpirationOut, std::uint32_t& expirationSecondsOut, bool* additionalDecryptionOut = nullptr)
 {
     try
     {
@@ -5322,6 +6045,11 @@ bool scanSignatureHashedSubpackets(const std::vector<unsigned char>& body, unsig
             {
                 haveKeyFlagsOut = true;
                 keyFlagsOut = body[subBodyBegin];
+                if (additionalDecryptionOut != nullptr && signatureTypeOut == 0x18 &&
+                    subBodyLength >= 2 && (body[subBodyBegin + 1] & 0x04) != 0)
+                {
+                    *additionalDecryptionOut = true;
+                }
             }
             else if (subpacketType == 9 && subBodyLength >= 4)
             {
@@ -5356,7 +6084,7 @@ const PgpPeerSubkey* chooseBestPeerEncryptionSubkey(const std::vector<PgpPeerSub
     for (std::size_t i = 0; i < subkeys.size(); ++i)
     {
         const PgpPeerSubkey& candidate = subkeys[i];
-        if (candidate.isRevoked)
+        if (candidate.isRevoked || candidate.isAdsk || candidate.ecdsaKey)
         {
             continue;
         }
@@ -5382,6 +6110,104 @@ const PgpPeerSubkey* chooseBestPeerEncryptionSubkey(const std::vector<PgpPeerSub
 }
 // -----------------------------------------------------------------------------
 
+bool verifyPeerKeySignature(const ParsedPeerPublicKeyBlock& owner, const std::vector<unsigned char>& document, const std::vector<unsigned char>& signature)
+{
+    bool valid = false;
+    if (owner.masterEcdsa)
+    {
+        return verifyEcdsaDocument(*owner.masterEcdsa, document, signature, &valid) && valid;
+    }
+    const bool checked = owner.masterAlgorithm == PGP_KEY_ALGORITHM_RSA
+        ? verifySignaturePacket(owner.masterRsaKey, document, signature, &valid)
+        : verifyEd25519SignaturePacket(owner.masterEd25519Key, document, signature, &valid);
+    return checked && valid;
+}
+// -----------------------------------------------------------------------------
+
+bool verifyPeerSubkeySignature(const ParsedPeerPublicKeyBlock& owner, const PgpPeerSubkey& subkey, const std::vector<unsigned char>& signature)
+{
+    return verifyPeerKeySignature(owner, buildSubkeyBindingDocument(owner.masterBody, subkey.publicBody), signature);
+}
+// -----------------------------------------------------------------------------
+
+PgpEncryptionRecipient makeSubkeyRecipient(const PgpPeerSubkey& subkey)
+{
+    PgpEncryptionRecipient recipient;
+    recipient.algorithm = subkey.algorithm;
+    recipient.ecdhKey = subkey.ecdhKey;
+    if (subkey.algorithm == PGP_KEY_ALGORITHM_RSA)
+    {
+        recipient.rsaPublicKey = subkey.rsaKey;
+        std::memcpy(recipient.rsaKeyId, subkey.keyId, 8);
+    }
+    else
+    {
+        std::memcpy(recipient.x25519PublicKey, subkey.x25519Key, 32);
+        std::memcpy(recipient.x25519KeyId, subkey.keyId, 8);
+        std::memcpy(recipient.x25519Fingerprint, subkey.fingerprint, 20);
+    }
+    return recipient;
+}
+// -----------------------------------------------------------------------------
+
+bool readSignatureSubpacketLength(const std::vector<unsigned char>& data, std::size_t& pos, std::size_t end, std::size_t& lengthOut);
+
+bool verifyPrimeCrossCertification(const ParsedPeerPublicKeyBlock& owner, const PgpPeerSubkey& subkey)
+{
+    try
+    {
+        const auto& binding = subkey.binding;
+        std::size_t pos = 0;
+        std::size_t length = 0;
+        unsigned char tag = 0;
+        if (!readPacketHeader(binding, pos, tag, length) || tag != PGP_TAG_SIGNATURE ||
+            length != binding.size() - pos || length < 6 || binding[pos] != 4)
+        {
+            return false;
+        }
+        pos += 4;
+        const auto document = buildSubkeyBindingDocument(owner.masterBody, subkey.publicBody);
+        for (int section = 0; section < 2; ++section)
+        {
+            if (binding.size() - pos < 2)
+            {
+                return false;
+            }
+            const auto sectionSize = readBigEndian16(binding, pos);
+            pos += 2;
+            if (sectionSize > binding.size() - pos)
+            {
+                return false;
+            }
+            const auto end = pos + sectionSize;
+            while (pos < end)
+            {
+                std::size_t size = 0;
+                if (!readSignatureSubpacketLength(binding, pos, end, size) || size == 0 || size > end - pos)
+                {
+                    return false;
+                }
+                if (size > 3 && (binding[pos] & 0x7F) == 32 && binding[pos + 1] == 4 && binding[pos + 2] == 0x19)
+                {
+                    const auto signature = writePacket(PGP_TAG_SIGNATURE, {binding.begin() + pos + 1, binding.begin() + pos + size});
+                    bool valid = false;
+                    if (verifyEcdsaDocument(*subkey.ecdsaKey, document, signature, &valid) && valid)
+                    {
+                        return true;
+                    }
+                }
+                pos += size;
+            }
+        }
+        return false;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+// -----------------------------------------------------------------------------
+
 bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPeerPublicKeyBlock& out)
 {
     try
@@ -5393,6 +6219,7 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
         std::size_t pos = 0;
         while (pos < binary.size())
         {
+            const auto packetStart = pos;
             unsigned char tag = 0;
             std::size_t bodyLength = 0;
             if (!readPacketHeader(binary, pos, tag, bodyLength) || pos + bodyLength > binary.size())
@@ -5430,6 +6257,16 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
                     std::memcpy(out.masterKeyId, keyId, 8);
                     out.haveMaster = true;
                 }
+                else if (algo == PGP_ALGO_ECDSA)
+                {
+                    out.masterEcdsa = parsePrimeEcPoint(body, PGP_ALGO_ECDSA);
+                    if (!out.masterEcdsa)
+                    {
+                        return false;
+                    }
+                    out.masterAlgorithm = PGP_KEY_ALGORITHM_PRIME_EC;
+                    out.haveMaster = true;
+                }
                 else if (algo == PGP_ALGO_EDDSA)
                 {
                     unsigned char point[32];
@@ -5453,6 +6290,8 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
                 unsigned char masterKeyIdScratch[8];
                 computeFingerprintAndKeyId(body, masterFingerprintScratch, masterKeyIdScratch);
                 std::memcpy(out.masterFingerprint, masterFingerprintScratch, 20);
+                std::memcpy(out.masterKeyId, masterKeyIdScratch, 8);
+                out.masterBody = body;
                 currentOwnerKind = OWNER_MASTER;
             }
             else if (tag == PGP_TAG_PUBLIC_SUBKEY)
@@ -5467,6 +6306,7 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
                                                     (static_cast<std::uint32_t>(body[3]) << 8) | static_cast<std::uint32_t>(body[4]);
                 PgpPeerSubkey newSubkey;
                 newSubkey.creationTime = creationTime;
+                newSubkey.publicBody = body;
 
                 if (algo == PGP_ALGO_RSA)
                 {
@@ -5484,18 +6324,36 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
                 }
                 else if (algo == PGP_ALGO_ECDH)
                 {
-                    unsigned char point[32];
+                    unsigned char point[32]{};
                     unsigned char keyId[8];
                     unsigned char fingerprint[20];
                     if (!parseX25519PublicKeyPacketBody(body, point, keyId, fingerprint))
                     {
-                        currentOwnerKind = OWNER_NONE;
-                        continue;
+                        newSubkey.ecdhKey = parsePrimeEcdhPublicKey(body);
+                        if (!newSubkey.ecdhKey)
+                        {
+                            currentOwnerKind = OWNER_NONE;
+                            continue;
+                        }
+                        computeFingerprintAndKeyId(body, fingerprint, keyId);
                     }
                     newSubkey.algorithm = PGP_KEY_ALGORITHM_ED25519_X25519;
                     std::memcpy(newSubkey.x25519Key, point, 32);
                     std::memcpy(newSubkey.keyId, keyId, 8);
                     std::memcpy(newSubkey.fingerprint, fingerprint, 20);
+                }
+                else if (algo == PGP_ALGO_ECDSA)
+                {
+                    newSubkey.ecdsaKey = parsePrimeEcPoint(body, PGP_ALGO_ECDSA);
+                    if (!newSubkey.ecdsaKey)
+                    {
+                        currentOwnerKind = OWNER_NONE;
+                        continue;
+                    }
+                    newSubkey.algorithm = PGP_KEY_ALGORITHM_ED25519_X25519;
+                    unsigned char fingerprint[20];
+                    computeFingerprintAndKeyId(body, fingerprint, newSubkey.keyId);
+                    std::memcpy(newSubkey.fingerprint, fingerprint, sizeof(fingerprint));
                 }
                 else if (algo == PGP_ALGO_EDDSA)
                 {
@@ -5548,23 +6406,37 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
                 unsigned char keyFlags = 0;
                 bool haveExpiration = false;
                 std::uint32_t expirationSeconds = 0;
-                if (!scanSignatureHashedSubpackets(body, signatureType, haveKeyFlags, keyFlags, haveExpiration, expirationSeconds))
+                bool isAdsk = false;
+                if (!scanSignatureHashedSubpackets(body, signatureType, haveKeyFlags, keyFlags, haveExpiration, expirationSeconds,
+                                                    &isAdsk))
                 {
                     continue;
                 }
 
+                if (isAdsk && currentOwnerKind != OWNER_SUBKEY)
+                {
+                    return false;
+                }
                 if (signatureType == 0x30 && currentOwnerKind == OWNER_UID && currentOwnerIndex < out.userIds.size())
                 {
-                    out.userIds[currentOwnerIndex].isRevoked = true;
+                    auto& uid = out.userIds[currentOwnerIndex];
+                    const std::vector<unsigned char> signature(binary.begin() + packetStart, binary.begin() + pos);
+                    const auto document = buildUserIdCertificationDocument(out.masterBody, {uid.uidText.begin(), uid.uidText.end()});
+                    // A third party can revoke its own certification, but only the owner can revoke the UID.
+                    uid.isRevoked = uid.isRevoked || verifyPeerKeySignature(out, document, signature);
                 }
                 else if (currentOwnerKind == OWNER_SUBKEY && currentOwnerIndex < out.subkeys.size())
                 {
+                    auto& subkey = out.subkeys[currentOwnerIndex];
                     if (signatureType == 0x28)
                     {
-                        out.subkeys[currentOwnerIndex].isRevoked = true;
+                        subkey.isRevoked = true;
+                        subkey.revocation.assign(binary.begin() + packetStart, binary.begin() + pos);
                     }
-                    else if (signatureType == 0x18)
+                    else if (signatureType == 0x18 && (isAdsk || !subkey.isAdsk))
                     {
+                        subkey.isAdsk = isAdsk;
+                        subkey.binding.assign(binary.begin() + packetStart, binary.begin() + pos);
                         if (haveKeyFlags)
                         {
                             out.subkeys[currentOwnerIndex].haveKeyFlags = true;
@@ -5588,6 +6460,34 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
             return false;
         }
 
+        std::erase_if(out.subkeys, [&](const auto& subkey)
+        {
+            return ((subkey.ecdsaKey && (!subkey.haveKeyFlags || (subkey.keyFlags & 0x02) == 0 ||
+                    !verifyPrimeCrossCertification(out, subkey))) ||
+                    (subkey.ecdhKey && !subkey.isAdsk && (!subkey.haveKeyFlags || (subkey.keyFlags & 0x0C) == 0))) ||
+                ((subkey.ecdsaKey || (subkey.ecdhKey && !subkey.isAdsk)) &&
+                 !verifyPeerSubkeySignature(out, subkey, subkey.binding));
+        });
+
+        for (const auto& subkey : out.subkeys)
+        {
+            if (!subkey.isAdsk)
+            {
+                continue;
+            }
+            if (subkey.isEd25519 || subkey.ecdsaKey || !verifyPeerSubkeySignature(out, subkey, subkey.binding) ||
+                (subkey.isRevoked && !verifyPeerSubkeySignature(out, subkey, subkey.revocation)))
+            {
+                return false;
+            }
+            const auto now = static_cast<std::uint64_t>(std::time(nullptr));
+            if (!subkey.isRevoked && (subkey.expirationSeconds == 0 ||
+                static_cast<std::uint64_t>(subkey.creationTime) + subkey.expirationSeconds > now))
+            {
+                out.adsks.push_back(makeSubkeyRecipient(subkey));
+            }
+        }
+
         // Legacy single-valued subkey fields, populated from the "which subkey do we pick" rule
         // over everything collected above -- keeps ImportPeerPublicKey/
         // ImportAdditionalRecipientPublicKey correct and unmodified.
@@ -5595,6 +6495,7 @@ bool parsePeerPublicKeyBlock(const std::vector<unsigned char>& binary, ParsedPee
         if (chosen != nullptr)
         {
             out.subkeyAlgorithm = chosen->algorithm;
+            out.ecdhKey = chosen->ecdhKey;
             out.subkeyRsaKey = chosen->rsaKey;
             std::memcpy(out.subkeyX25519Key, chosen->x25519Key, 32);
             std::memcpy(out.subkeyKeyId, chosen->keyId, 8);
@@ -5795,7 +6696,7 @@ bool findRevocationReasonInSubpackets(const std::vector<unsigned char>& data, co
             if (subpacketType == 29 && bodyLength >= 1)
             {
                 reasonCodeOut = data[bodyBegin];
-                reasonTextOut.assign(reinterpret_cast<const char*>(&data[bodyBegin + 1]), bodyLength - 1);
+                reasonTextOut.assign(reinterpret_cast<const char*>(data.data() + bodyBegin + 1), bodyLength - 1);
                 return true;
             }
 
@@ -5957,6 +6858,23 @@ bool findIssuerKeyIdOfSignaturePacket(const std::vector<unsigned char>& signatur
 // working unchanged for a master-signed message). An X25519 (ECDH) peer subkey is never selected
 // here even on a keyId match -- it cannot sign, so such a match would indicate a hash collision,
 // not a real signer; falling through to the master key is the safer choice.
+const PgpEcdsaPublicKey* selectPeerEcdsaKey(const std::vector<unsigned char>& signature, const std::vector<PgpPeerSubkey>& subkeys, const PgpEcdsaPublicKey* primary)
+{
+    unsigned char issuer[8];
+    if (findIssuerKeyIdOfSignaturePacket(signature, issuer))
+    {
+        for (const auto& subkey : subkeys)
+        {
+            if (subkey.ecdsaKey && !subkey.isRevoked && std::memcmp(subkey.keyId, issuer, sizeof(issuer)) == 0)
+            {
+                return subkey.ecdsaKey.get();
+            }
+        }
+    }
+    return primary;
+}
+// -----------------------------------------------------------------------------
+
 void selectPeerVerificationKeyMaterial(const std::vector<unsigned char>& signaturePacketBytes,
                                         const PgpKeyAlgorithm masterAlgorithm, const CryptoPP::RSA::PublicKey& masterRsaKey, const unsigned char masterEd25519Key[32], const unsigned char masterKeyId[8],
                                         const std::vector<PgpPeerSubkey>& peerSubkeys,
@@ -5968,7 +6886,7 @@ void selectPeerVerificationKeyMaterial(const std::vector<unsigned char>& signatu
         for (std::size_t i = 0; i < peerSubkeys.size(); ++i)
         {
             const PgpPeerSubkey& subkey = peerSubkeys[i];
-            if (std::memcmp(subkey.keyId, issuerKeyId, 8) != 0)
+            if (subkey.isAdsk || std::memcmp(subkey.keyId, issuerKeyId, 8) != 0)
             {
                 continue;
             }
@@ -6321,6 +7239,10 @@ CPgpEngine::CPgpEngine(const PgpKeyAlgorithm keyAlgorithm) : impl_(new Impl())
 // master key, whichever algorithm family it is.
 std::vector<unsigned char> CPgpEngine::signWithOwnMasterKey(const unsigned char signatureType, const std::vector<unsigned char>& documentData, const std::vector<unsigned char>& extraHashedSubpacket) const
 {
+    if (impl_->ownPrimeMaster)
+    {
+        return buildPrimeSignature(*impl_->ownPrimeMaster, signatureType, documentData, extraHashedSubpacket, impl_->ownMasterKeyId);
+    }
     return (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
         buildSignaturePacket(impl_->ownMasterPrivateKey, signatureType, documentData, extraHashedSubpacket, impl_->ownMasterKeyId) :
         buildEd25519SignaturePacket(impl_->ownEd25519PrivateKey, signatureType, documentData, extraHashedSubpacket, impl_->ownMasterKeyId);
@@ -6332,6 +7254,10 @@ std::vector<unsigned char> CPgpEngine::signWithOwnMasterKey(const unsigned char 
 // in every previously exported key block (required for new signatures over it to verify).
 std::vector<unsigned char> CPgpEngine::buildOwnMasterPubBody(void) const
 {
+    if (impl_->ownPrimeMaster)
+    {
+        return impl_->ownPrimeMaster->publicBody;
+    }
     return (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
         buildRsaPublicKeyPacketBody(impl_->keyCreationTime, impl_->ownMasterPublicKey.GetModulus(), impl_->ownMasterPublicKey.GetPublicExponent()) :
         buildEd25519PublicKeyPacketBody(impl_->keyCreationTime, impl_->ownEd25519PublicKey);
@@ -6345,6 +7271,10 @@ std::vector<unsigned char> CPgpEngine::buildOwnMasterPubBody(void) const
 std::vector<unsigned char> CPgpEngine::buildOwnSubkeyPubBody(const int subkeyIndex) const
 {
     const PgpOwnSubkey& subkey = impl_->ownSubkeys[static_cast<std::size_t>(subkeyIndex)];
+    if (subkey.primeKey)
+    {
+        return subkey.primeKey->publicBody;
+    }
     if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA)
     {
         return buildRsaPublicKeyPacketBody(subkey.creationTime, subkey.rsaPublicKey.GetModulus(), subkey.rsaPublicKey.GetPublicExponent());
@@ -6374,6 +7304,12 @@ void CPgpEngine::renderOwnKeyBlocks(std::vector<unsigned char>& publicBlockOut, 
     appendAll(publicBlockOut, writePacket(PGP_TAG_PUBLIC_KEY, masterPubBody));
     appendAll(secretBlockOut, writePacket(PGP_TAG_SECRET_KEY, impl_->ownMasterSecretPacketBody));
 
+    for (const auto& signature : impl_->ownDirectSignatures)
+    {
+        appendAll(publicBlockOut, signature);
+        appendAll(secretBlockOut, signature);
+    }
+
     for (std::size_t i = 0; i < impl_->ownUserIds.size(); ++i)
     {
         const PgpOwnUserId& uid = impl_->ownUserIds[i];
@@ -6393,6 +7329,15 @@ void CPgpEngine::renderOwnKeyBlocks(std::vector<unsigned char>& publicBlockOut, 
         }
     }
 
+    for (const auto& photo : impl_->ownPhotos)
+    {
+        const auto packet = writePacket(PGP_TAG_USER_ATTRIBUTE, photo.body);
+        appendAll(publicBlockOut, packet);
+        appendAll(publicBlockOut, photo.certification);
+        appendAll(secretBlockOut, packet);
+        appendAll(secretBlockOut, photo.certification);
+    }
+
     for (std::size_t i = 0; i < impl_->ownSubkeys.size(); ++i)
     {
         const PgpOwnSubkey& subkey = impl_->ownSubkeys[i];
@@ -6410,6 +7355,15 @@ void CPgpEngine::renderOwnKeyBlocks(std::vector<unsigned char>& publicBlockOut, 
             appendAll(secretBlockOut, subkey.revocationSigPacket);
         }
     }
+
+    for (const auto& adsk : impl_->ownAdsks)
+    {
+        const auto packet = writePacket(PGP_TAG_PUBLIC_SUBKEY, adsk.body);
+        appendAll(publicBlockOut, packet);
+        appendAll(publicBlockOut, adsk.certification);
+        appendAll(secretBlockOut, packet);
+        appendAll(secretBlockOut, adsk.certification);
+    }
 }
 // -----------------------------------------------------------------------------
 
@@ -6420,6 +7374,19 @@ void CPgpEngine::renderOwnKeyBlocks(std::vector<unsigned char>& publicBlockOut, 
 // encrypted to a subkey added by AddSubkey() after our last export can still be decrypted.
 bool CPgpEngine::parseAndDecryptMessageWithAnyOwnSubkey(const std::vector<unsigned char>& message, std::vector<unsigned char>& outPlaintext, std::vector<unsigned char>* outSignaturePacket) const
 {
+    if (impl_->ownPrimeMaster)
+    {
+        for (const auto& subkey : impl_->ownSubkeys)
+        {
+            if (subkey.primeKey && subkey.primeKey->ecdh &&
+                parseAndDecryptMessage(impl_->keyAlgorithm, subkey.rsaPrivateKey, subkey.x25519PrivateKey,
+                                       subkey.fingerprint, subkey.keyId, message, outPlaintext, outSignaturePacket, subkey.primeKey.get()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
     if (parseAndDecryptMessage(impl_->keyAlgorithm, impl_->ownSubkeyPrivateKey, impl_->ownX25519PrivateKey, impl_->ownSubkeyFingerprint, impl_->ownSubkeyKeyId, message, outPlaintext, outSignaturePacket))
     {
         return true;
@@ -6492,6 +7459,11 @@ int CPgpEngine::GenerateKeyPair(const char* userId, const int userIdSize, const 
         std::vector<unsigned char> certSigPacket;
         std::vector<unsigned char> bindSigPacket;
 
+        if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_PRIME_EC)
+        {
+            return INVALID_ARGUMENT;
+        }
+
         if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA)
         {
             if (impl_->rsaKeyBits != 1024 && impl_->rsaKeyBits != 2048 && impl_->rsaKeyBits != 3072 && impl_->rsaKeyBits != 4096)
@@ -6520,8 +7492,8 @@ int CPgpEngine::GenerateKeyPair(const char* userId, const int userIdSize, const 
 
             bindSigPacket = buildSignaturePacket(rsaMasterPrivateKey, 0x18, buildSubkeyBindingDocument(masterPubBody, subkeyPubBody), bindExtraSubpackets, masterKeyId);
 
-            masterSecretBody = encryptSecretKeyMaterial(masterPubBody, buildRsaSecretKeyCleartext(rsaMasterPrivateKey), password, passwordSize);
-            subkeySecretBody = encryptSecretKeyMaterial(subkeyPubBody, buildRsaSecretKeyCleartext(rsaSubkeyPrivateKey), password, passwordSize);
+            masterSecretBody = encryptSecretKeyMaterial(masterPubBody, buildRsaSecretKeyCleartext(rsaMasterPrivateKey), password, passwordSize, impl_->s2k);
+            subkeySecretBody = encryptSecretKeyMaterial(subkeyPubBody, buildRsaSecretKeyCleartext(rsaSubkeyPrivateKey), password, passwordSize, impl_->s2k);
         }
         else
         {
@@ -6549,8 +7521,8 @@ int CPgpEngine::GenerateKeyPair(const char* userId, const int userIdSize, const 
 
             bindSigPacket = buildEd25519SignaturePacket(edMasterPrivateKey, 0x18, buildSubkeyBindingDocument(masterPubBody, subkeyPubBody), bindExtraSubpackets, masterKeyId);
 
-            masterSecretBody = encryptSecretKeyMaterial(masterPubBody, buildEd25519SecretKeyCleartext(edMasterPrivateKey), password, passwordSize);
-            subkeySecretBody = encryptSecretKeyMaterial(subkeyPubBody, buildX25519SecretKeyCleartext(edSubkeyPrivateKey), password, passwordSize);
+            masterSecretBody = encryptSecretKeyMaterial(masterPubBody, buildEd25519SecretKeyCleartext(edMasterPrivateKey), password, passwordSize, impl_->s2k);
+            subkeySecretBody = encryptSecretKeyMaterial(subkeyPubBody, buildX25519SecretKeyCleartext(edSubkeyPrivateKey), password, passwordSize, impl_->s2k);
         }
 
         const std::vector<unsigned char> masterPubPacket = writePacket(PGP_TAG_PUBLIC_KEY, masterPubBody);
@@ -6616,7 +7588,11 @@ int CPgpEngine::GenerateKeyPair(const char* userId, const int userIdSize, const 
             // ownMaster*/ownSubkey* fields above stay populated unchanged, for every pre-existing
             // Encrypt/Sign/Verify/ClearSign call site). A second GenerateKeyPair call replaces the
             // whole identity, same v1 decision as before -- both vectors are cleared first.
+            impl_->ownPrimeMaster.reset();
             impl_->ownUserIds.clear();
+            impl_->ownPhotos.clear();
+            impl_->ownAdsks.clear();
+            impl_->ownDirectSignatures.clear();
             impl_->ownSubkeys.clear();
             impl_->ownMasterSecretPacketBody = masterSecretBody;
 
@@ -6818,6 +7794,100 @@ int CPgpEngine::GetKeyFingerprint(char* outputBuffer, const int outputBufferCapa
 }
 // -----------------------------------------------------------------------------
 
+int CPgpEngine::GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize, const char* password, int passwordSize, unsigned int expirationSeconds)
+{
+    try
+    {
+        if (!impl_ || curve < PgpEccCurve::Curve25519 || curve > PgpEccCurve::BrainpoolP512 ||
+            userId == nullptr || userIdSize <= 0 || password == nullptr || passwordSize <= 0)
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (curve == PgpEccCurve::Curve25519)
+        {
+            CPgpEngine candidate(PGP_KEY_ALGORITHM_ED25519_X25519);
+            candidate.impl_ = std::make_unique<Impl>(*impl_);
+            candidate.impl_->keyAlgorithm = PGP_KEY_ALGORITHM_ED25519_X25519;
+            const int status = candidate.GenerateKeyPair(userId, userIdSize, password, passwordSize, expirationSeconds);
+            if (status == NO_ERROR)
+            {
+                impl_.swap(candidate.impl_);
+            }
+            return status;
+        }
+        const auto& parameters = pgpPrimeCurves[static_cast<int>(curve) - 1];
+        const auto creation = static_cast<std::uint32_t>(std::time(nullptr));
+        const auto master = generatePrimeKey(parameters, creation, false);
+        const auto encryption = generatePrimeKey(parameters, creation, true);
+        if (!master || !encryption)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        auto next = std::make_unique<Impl>(*impl_);
+        next->keyAlgorithm = PGP_KEY_ALGORITHM_PRIME_EC;
+        next->keyCreationTime = creation;
+        next->keyExpirationSeconds = expirationSeconds;
+        next->ownPrimeMaster = master;
+        next->ownUserIds.clear();
+        next->ownPhotos.clear();
+        next->ownAdsks.clear();
+        next->ownDirectSignatures.clear();
+        next->ownSubkeys.clear();
+        next->ownMasterPrivateKey = {};
+        next->ownMasterPublicKey = {};
+        next->ownSubkeyPrivateKey = {};
+        next->ownSubkeyPublicKey = {};
+        SecureZeroMemory(next->ownEd25519PrivateKey, sizeof(next->ownEd25519PrivateKey));
+        SecureZeroMemory(next->ownX25519PrivateKey, sizeof(next->ownX25519PrivateKey));
+        computeFingerprintAndKeyId(master->publicBody, next->ownMasterFingerprint, next->ownMasterKeyId);
+
+        auto& uid = next->ownUserIds.emplace_back();
+        uid.uidText.assign(userId, userId + userIdSize);
+        uid.isPrimary = true;
+        uid.certCreationTime = creation;
+        auto& subkey = next->ownSubkeys.emplace_back();
+        subkey.primeKey = encryption;
+        subkey.creationTime = creation;
+        subkey.expirationSeconds = expirationSeconds;
+        subkey.keyFlags = 0x0C;
+        computeFingerprintAndKeyId(encryption->publicBody, subkey.fingerprint, subkey.keyId);
+        std::memcpy(next->ownSubkeyFingerprint, subkey.fingerprint, 20);
+        std::memcpy(next->ownSubkeyKeyId, subkey.keyId, 8);
+
+        auto certify = buildKeyFlagsSubpacket(0x03);
+        auto bind = buildKeyFlagsSubpacket(0x0C);
+        if (expirationSeconds != 0)
+        {
+            const auto expiration = buildKeyExpirationSubpacket(expirationSeconds);
+            appendAll(certify, expiration);
+            appendAll(bind, expiration);
+        }
+        uid.certSigPacket = buildPrimeSignature(*master, 0x13,
+            buildUserIdCertificationDocument(master->publicBody, {userId, userId + userIdSize}), certify, next->ownMasterKeyId);
+        subkey.bindingSigPacket = buildPrimeSignature(*master, 0x18,
+            buildSubkeyBindingDocument(master->publicBody, encryption->publicBody), bind, next->ownMasterKeyId);
+        next->ownMasterSecretPacketBody = encryptSecretKeyMaterial(master->publicBody, encodeMpi(master->secret.GetPrivateExponent()),
+                                                                   password, passwordSize, next->s2k);
+        subkey.secretPacketBody = encryptSecretKeyMaterial(encryption->publicBody, encodeMpi(encryption->secret.GetPrivateExponent()),
+                                                          password, passwordSize, next->s2k);
+        if (uid.certSigPacket.empty() || subkey.bindingSigPacket.empty() ||
+            next->ownMasterSecretPacketBody.empty() || subkey.secretPacketBody.empty())
+        {
+            return UNEXPECTED_ERROR;
+        }
+        CryptoPP::SHA256().CalculateDigest(next->passwordCheckHash, reinterpret_cast<const unsigned char*>(password), passwordSize);
+        next->ownKeyGenerated = true;
+        impl_.swap(next);
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
 unsigned int CPgpEngine::GetKeyExpirationSeconds(void) const
 {
     try
@@ -6852,21 +7922,9 @@ int CPgpEngine::RevokeKeyArmored(const char* password, const int passwordSize, c
         // so this byte-matches the public-key-packet body already embedded in the exported public
         // key block -- required for the revocation signature to hash the same material a keyring
         // importing it will see.
-        std::vector<unsigned char> masterPubBody;
-        if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA)
-        {
-            masterPubBody = buildRsaPublicKeyPacketBody(impl_->keyCreationTime, impl_->ownMasterPublicKey.GetModulus(), impl_->ownMasterPublicKey.GetPublicExponent());
-        }
-        else
-        {
-            masterPubBody = buildEd25519PublicKeyPacketBody(impl_->keyCreationTime, impl_->ownEd25519PublicKey);
-        }
-        const std::vector<unsigned char> document = buildKeyHashPrefix(masterPubBody);
-        const std::vector<unsigned char> reasonSubpacket = buildRevocationReasonSubpacket(reasonCode, reasonText, reasonTextSize);
-
-        const std::vector<unsigned char> revocationSigPacket = (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            buildSignaturePacket(impl_->ownMasterPrivateKey, 0x20, document, reasonSubpacket, impl_->ownMasterKeyId) :
-            buildEd25519SignaturePacket(impl_->ownEd25519PrivateKey, 0x20, document, reasonSubpacket, impl_->ownMasterKeyId);
+        const auto document = buildKeyHashPrefix(buildOwnMasterPubBody());
+        const auto reasonSubpacket = buildRevocationReasonSubpacket(reasonCode, reasonText, reasonTextSize);
+        const auto revocationSigPacket = signWithOwnMasterKey(0x20, document, reasonSubpacket);
         if (revocationSigPacket.empty())
         {
             return UNEXPECTED_ERROR;
@@ -6939,6 +7997,107 @@ int CPgpEngine::GetRevocationReason(const char* revocationCertArmored, const int
     }
 }
 // -----------------------------------------------------------------------------
+
+int CPgpEngine::GetKeyBlockRevocationReason(const unsigned char* keyBlock, int keyBlockSize, PgpRevocationTarget target,
+                                            int targetIndex, int revocationIndex, bool* found, unsigned char* reasonCode,
+                                            int reasonTextCapacity, char* reasonText, int* reasonTextSize) const
+{
+    if (found == nullptr || reasonCode == nullptr || reasonTextSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *found = false;
+    *reasonCode = 0;
+    *reasonTextSize = 0;
+    if (keyBlock == nullptr || keyBlockSize <= 0 || targetIndex < 0 || revocationIndex < 0 || reasonTextCapacity < 0 ||
+        (target != PGP_REVOCATION_USER_ID && target != PGP_REVOCATION_SUBKEY))
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::vector<unsigned char> binary;
+        if (!decodeInspectionInputToBinary(keyBlock, keyBlockSize, binary))
+        {
+            return INVALID_DATA;
+        }
+        std::size_t pos = 0;
+        unsigned char tag = 0;
+        std::size_t bodyLength = 0;
+        if (!readPacketHeader(binary, pos, tag, bodyLength) || tag != PGP_TAG_PUBLIC_KEY || bodyLength < 6 ||
+            bodyLength > binary.size() - pos)
+        {
+            return INVALID_DATA;
+        }
+        pos += bodyLength;
+
+        const unsigned char targetTag = target == PGP_REVOCATION_USER_ID ? PGP_TAG_USER_ID : PGP_TAG_PUBLIC_SUBKEY;
+        const unsigned char signatureType = target == PGP_REVOCATION_USER_ID ? 0x30 : 0x28;
+        int seenTargets = 0;
+        int seenRevocations = 0;
+        bool selected = false;
+        bool targetExists = false;
+        bool hasRevocation = false;
+        unsigned char code = 0;
+        std::string text;
+        while (pos < binary.size())
+        {
+            if (!readPacketHeader(binary, pos, tag, bodyLength) || bodyLength > binary.size() - pos ||
+                tag == PGP_TAG_PUBLIC_KEY || tag == PGP_TAG_SECRET_KEY || tag == PGP_TAG_SECRET_SUBKEY)
+            {
+                return INVALID_DATA;
+            }
+            const std::size_t end = pos + bodyLength;
+            if (tag == PGP_TAG_USER_ID || tag == PGP_TAG_PUBLIC_SUBKEY || tag == PGP_TAG_USER_ATTRIBUTE)
+            {
+                selected = tag == targetTag && seenTargets == targetIndex;
+                if (tag == targetTag)
+                {
+                    ++seenTargets;
+                }
+                targetExists = targetExists || selected;
+            }
+            else if (selected && tag == PGP_TAG_SIGNATURE && bodyLength >= 2 &&
+                     binary[pos] == 4 && binary[pos + 1] == signatureType && seenRevocations++ == revocationIndex)
+            {
+                if (bodyLength < 6)
+                {
+                    return INVALID_DATA;
+                }
+                const std::size_t hashedStart = pos + 6;
+                const std::size_t hashedLength = readBigEndian16(binary, pos + 4);
+                if (hashedLength > end - hashedStart)
+                {
+                    return INVALID_DATA;
+                }
+                findRevocationReasonInSubpackets(binary, hashedStart, hashedStart + hashedLength, code, text);
+                hasRevocation = true;
+            }
+            pos = end;
+        }
+        if (!targetExists)
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (!hasRevocation)
+        {
+            return NO_ERROR;
+        }
+        *found = true;
+        *reasonCode = code;
+        *reasonTextSize = static_cast<int>(text.size() + 1);
+        if (reasonText == nullptr || reasonTextCapacity < *reasonTextSize)
+        {
+            return BUFFER_TOO_SMALL;
+        }
+        std::memcpy(reasonText, text.c_str(), *reasonTextSize);
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
 
 int CPgpEngine::AddUserId(const char* password, const int passwordSize, const char* userId, const int userIdSize, const bool makePrimary)
 {
@@ -7201,7 +8360,32 @@ int CPgpEngine::AddSubkey(const char* password, const int passwordSize, const un
         PgpOwnSubkey newSubkey;
         std::vector<unsigned char> subkeyPubBody;
 
-        if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA)
+        if (impl_->ownPrimeMaster)
+        {
+            const bool encryption = (keyFlags & 0x0C) != 0;
+            if (keyFlags == 0 || (keyFlags & ~0x2E) != 0 || (encryption && (keyFlags & 0x22) != 0))
+            {
+                return INVALID_ARGUMENT;
+            }
+            const auto& pub = impl_->ownPrimeMaster->publicBody;
+            const auto curve = std::find_if(std::begin(pgpPrimeCurves), std::end(pgpPrimeCurves), [&](const auto& candidate)
+            {
+                return candidate.oid.size() == pub[6] && std::equal(candidate.oid.begin(), candidate.oid.end(), pub.begin() + 7);
+            });
+            if (curve == std::end(pgpPrimeCurves))
+            {
+                return INVALID_DATA;
+            }
+            newSubkey.primeKey = generatePrimeKey(*curve, creationTime, encryption);
+            if (!newSubkey.primeKey)
+            {
+                return UNEXPECTED_ERROR;
+            }
+            subkeyPubBody = newSubkey.primeKey->publicBody;
+            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, encodeMpi(newSubkey.primeKey->secret.GetPrivateExponent()),
+                                                                 password, passwordSize, impl_->s2k);
+        }
+        else if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA)
         {
             if (impl_->rsaKeyBits != 1024 && impl_->rsaKeyBits != 2048 && impl_->rsaKeyBits != 3072 && impl_->rsaKeyBits != 4096)
             {
@@ -7211,7 +8395,7 @@ int CPgpEngine::AddSubkey(const char* password, const int passwordSize, const un
             newSubkey.rsaPrivateKey.GenerateRandomWithKeySize(rng, static_cast<unsigned int>(impl_->rsaKeyBits));
             newSubkey.rsaPublicKey = CryptoPP::RSA::PublicKey(newSubkey.rsaPrivateKey);
             subkeyPubBody = buildRsaPublicKeyPacketBody(creationTime, newSubkey.rsaPublicKey.GetModulus(), newSubkey.rsaPublicKey.GetPublicExponent());
-            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, buildRsaSecretKeyCleartext(newSubkey.rsaPrivateKey), password, passwordSize);
+            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, buildRsaSecretKeyCleartext(newSubkey.rsaPrivateKey), password, passwordSize, impl_->s2k);
         }
         else if (keyFlags == 0x02)
         {
@@ -7224,7 +8408,7 @@ int CPgpEngine::AddSubkey(const char* password, const int passwordSize, const un
             std::memcpy(newSubkey.ed25519PublicKey, edPriv.GetPublicKeyBytePtr(), 32);
             newSubkey.isEd25519Sign = true;
             subkeyPubBody = buildEd25519PublicKeyPacketBody(creationTime, newSubkey.ed25519PublicKey);
-            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, buildEd25519SecretKeyCleartext(newSubkey.ed25519PrivateKey), password, passwordSize);
+            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, buildEd25519SecretKeyCleartext(newSubkey.ed25519PrivateKey), password, passwordSize, impl_->s2k);
         }
         else
         {
@@ -7233,7 +8417,7 @@ int CPgpEngine::AddSubkey(const char* password, const int passwordSize, const un
             dh.GeneratePrivateKey(rng, newSubkey.x25519PrivateKey);
             dh.GeneratePublicKey(rng, newSubkey.x25519PrivateKey, newSubkey.x25519PublicKey);
             subkeyPubBody = buildX25519PublicKeyPacketBody(creationTime, newSubkey.x25519PublicKey);
-            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, buildX25519SecretKeyCleartext(newSubkey.x25519PrivateKey), password, passwordSize);
+            newSubkey.secretPacketBody = encryptSecretKeyMaterial(subkeyPubBody, buildX25519SecretKeyCleartext(newSubkey.x25519PrivateKey), password, passwordSize, impl_->s2k);
         }
 
         unsigned char subkeyFingerprint[20];
@@ -7245,13 +8429,19 @@ int CPgpEngine::AddSubkey(const char* password, const int passwordSize, const un
         {
             appendAll(extra, buildKeyExpirationSubpacket(expirationSeconds));
         }
-        newSubkey.bindingSigPacket = signWithOwnMasterKey(0x18, buildSubkeyBindingDocument(masterPubBody, subkeyPubBody), extra);
+        std::memcpy(newSubkey.keyId, subkeyKeyId, 8);
+        newSubkey.keyFlags = keyFlags;
+        const auto document = buildSubkeyBindingDocument(masterPubBody, subkeyPubBody);
+        if (!appendPrimeCrossCertification(newSubkey, document, extra))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        newSubkey.bindingSigPacket = signWithOwnMasterKey(0x18, document, extra);
         if (newSubkey.bindingSigPacket.empty() || newSubkey.secretPacketBody.empty())
         {
             return UNEXPECTED_ERROR;
         }
 
-        std::memcpy(newSubkey.keyId, subkeyKeyId, 8);
         std::memcpy(newSubkey.fingerprint, subkeyFingerprint, 20);
         newSubkey.creationTime = creationTime;
         newSubkey.expirationSeconds = expirationSeconds;
@@ -7378,7 +8568,12 @@ int CPgpEngine::SetKeyExpiration(const char* password, const int passwordSize, c
         {
             appendAll(extra, buildKeyExpirationSubpacket(expirationSeconds));
         }
-        const std::vector<unsigned char> newBinding = signWithOwnMasterKey(0x18, buildSubkeyBindingDocument(masterPubBody, subkeyPubBody), extra);
+        const auto document = buildSubkeyBindingDocument(masterPubBody, subkeyPubBody);
+        if (!appendPrimeCrossCertification(subkey, document, extra))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        const std::vector<unsigned char> newBinding = signWithOwnMasterKey(0x18, document, extra);
         if (newBinding.empty())
         {
             return UNEXPECTED_ERROR;
@@ -7531,9 +8726,10 @@ int CPgpEngine::ChangePassword(const char* oldPassword, const int oldPasswordSiz
         }
 
         const std::vector<unsigned char> masterPubBody = buildOwnMasterPubBody();
-        std::vector<unsigned char> masterCleartext = (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+        std::vector<unsigned char> masterCleartext = impl_->ownPrimeMaster ? encodeMpi(impl_->ownPrimeMaster->secret.GetPrivateExponent()) :
+            (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
             buildRsaSecretKeyCleartext(impl_->ownMasterPrivateKey) : buildEd25519SecretKeyCleartext(impl_->ownEd25519PrivateKey);
-        const std::vector<unsigned char> newMasterSecretBody = encryptSecretKeyMaterial(masterPubBody, masterCleartext, newPassword, newPasswordSize);
+        const std::vector<unsigned char> newMasterSecretBody = encryptSecretKeyMaterial(masterPubBody, masterCleartext, newPassword, newPasswordSize, impl_->s2k);
         if (newMasterSecretBody.empty())
         {
             return UNEXPECTED_ERROR;
@@ -7544,10 +8740,11 @@ int CPgpEngine::ChangePassword(const char* oldPassword, const int oldPasswordSiz
         {
             const PgpOwnSubkey& subkey = impl_->ownSubkeys[i];
             const std::vector<unsigned char> subkeyPubBody = buildOwnSubkeyPubBody(static_cast<int>(i));
-            const std::vector<unsigned char> subkeyCleartext = (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+            const std::vector<unsigned char> subkeyCleartext = subkey.primeKey ? encodeMpi(subkey.primeKey->secret.GetPrivateExponent()) :
+                (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
                 buildRsaSecretKeyCleartext(subkey.rsaPrivateKey) :
                 (subkey.isEd25519Sign ? buildEd25519SecretKeyCleartext(subkey.ed25519PrivateKey) : buildX25519SecretKeyCleartext(subkey.x25519PrivateKey));
-            newSubkeySecretBodies[i] = encryptSecretKeyMaterial(subkeyPubBody, subkeyCleartext, newPassword, newPasswordSize);
+            newSubkeySecretBodies[i] = encryptSecretKeyMaterial(subkeyPubBody, subkeyCleartext, newPassword, newPasswordSize, impl_->s2k);
             if (newSubkeySecretBodies[i].empty())
             {
                 return UNEXPECTED_ERROR;
@@ -7590,6 +8787,9 @@ int CPgpEngine::ImportPeerPublicKey(const unsigned char* keyBlockBuffer, const i
             return INVALID_DATA;
         }
 
+        impl_->peerEcdsaKey = parsed.masterEcdsa;
+        impl_->peerPrimeEcdhKey = parsed.ecdhKey;
+        impl_->peerCanEncrypt = parsed.haveSubkey;
         impl_->peerMasterAlgorithm = parsed.masterAlgorithm;
         impl_->peerSubkeyAlgorithm = parsed.subkeyAlgorithm;
         if (parsed.masterAlgorithm == PGP_KEY_ALGORITHM_RSA)
@@ -7601,6 +8801,7 @@ int CPgpEngine::ImportPeerPublicKey(const unsigned char* keyBlockBuffer, const i
             std::memcpy(impl_->peerEd25519PublicKey, parsed.masterEd25519Key, 32);
         }
         std::memcpy(impl_->peerMasterKeyId, parsed.masterKeyId, 8);
+        std::memcpy(impl_->peerMasterFingerprint, parsed.masterFingerprint, 20);
 
         if (parsed.subkeyAlgorithm == PGP_KEY_ALGORITHM_RSA)
         {
@@ -7614,7 +8815,8 @@ int CPgpEngine::ImportPeerPublicKey(const unsigned char* keyBlockBuffer, const i
         std::memcpy(impl_->peerSubkeyKeyId, parsed.subkeyKeyId, 8);
 
         impl_->peerUserIds = parsed.userIds;
-        impl_->peerSubkeys = parsed.subkeys;
+        impl_->peerSubkeys = std::move(parsed.subkeys);
+        impl_->peerAdsks = std::move(parsed.adsks);
 
         impl_->peerKeyImported = true;
         return NO_ERROR;
@@ -7762,6 +8964,7 @@ int CPgpEngine::ImportAdditionalRecipientPublicKey(const unsigned char* keyBlock
 
         PgpEncryptionRecipient recipient;
         recipient.algorithm = parsed.subkeyAlgorithm;
+        recipient.ecdhKey = parsed.ecdhKey;
         if (parsed.subkeyAlgorithm == PGP_KEY_ALGORITHM_RSA)
         {
             recipient.rsaPublicKey = parsed.subkeyRsaKey;
@@ -7774,7 +8977,10 @@ int CPgpEngine::ImportAdditionalRecipientPublicKey(const unsigned char* keyBlock
             std::memcpy(recipient.x25519Fingerprint, parsed.subkeyFingerprint, 20);
         }
 
-        impl_->additionalRecipients.push_back(recipient);
+        impl_->additionalRecipients.reserve(impl_->additionalRecipients.size() + 1 + parsed.adsks.size());
+        impl_->additionalRecipients.push_back(std::move(recipient));
+        impl_->additionalRecipients.insert(impl_->additionalRecipients.end(),
+                                           std::make_move_iterator(parsed.adsks.begin()), std::make_move_iterator(parsed.adsks.end()));
         return NO_ERROR;
     }
     catch (...)
@@ -7784,11 +8990,1760 @@ int CPgpEngine::ImportAdditionalRecipientPublicKey(const unsigned char* keyBlock
 }
 // -----------------------------------------------------------------------------
 
+namespace
+{
+template<class String>
+void appendHkpEscaped(String& output, const std::string& input)
+{
+    constexpr char hex[] = "0123456789ABCDEF";
+    for (const unsigned char ch : input)
+    {
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+            ch == '-' || ch == '_' || ch == '.' || ch == '~')
+        {
+            output += ch;
+        }
+        else
+        {
+            output += '%';
+            output += hex[ch >> 4];
+            output += hex[ch & 15];
+        }
+    }
+}
+
+int requestHkp(const char* keyserverUrl, int keyserverUrlSize, const std::wstring& target,
+               const std::string& postBody, std::size_t maxResponseSize, DWORD& status, std::string& response)
+{
+    if (keyserverUrl == nullptr || keyserverUrlSize <= 0 || std::memchr(keyserverUrl, '\0', keyserverUrlSize))
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::string url(keyserverUrl, keyserverUrlSize);
+        const bool secure = _strnicmp(url.c_str(), "hkps://", 7) == 0;
+        if (!secure && _strnicmp(url.c_str(), "hkp://", 6) != 0)
+        {
+            return INVALID_ARGUMENT;
+        }
+        const std::size_t authorityStart = secure ? 7 : 6;
+        const std::size_t authorityEnd = url.find_first_of("/?#", authorityStart);
+        const std::string authority = url.substr(authorityStart, authorityEnd - authorityStart);
+        if (authority.empty() || authority.find_first_of("@\\ \r\n\t") != std::string::npos ||
+            (authorityEnd != std::string::npos && url.substr(authorityEnd) != "/"))
+        {
+            return INVALID_ARGUMENT;
+        }
+        const auto ipv6End = authority.find(']');
+        const bool explicitPort = authority.find(':', ipv6End == std::string::npos ? 0 : ipv6End + 1) != std::string::npos;
+        const std::string httpUrl = (secure ? "https://" : "http://") + authority;
+        std::wstring wideUrl;
+        if (!convertUtf8PathToWide(httpUrl.c_str(), wideUrl))
+        {
+            return INVALID_ARGUMENT;
+        }
+        URL_COMPONENTSW parts = {};
+        parts.dwStructSize = sizeof(parts);
+        parts.dwHostNameLength = static_cast<DWORD>(-1);
+        if (!WinHttpCrackUrl(wideUrl.c_str(), 0, 0, &parts) || parts.dwHostNameLength == 0 || parts.nPort == 0)
+        {
+            return INVALID_ARGUMENT;
+        }
+        const INTERNET_PORT port = !secure && !explicitPort ? 11371 : parts.nPort;
+        const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+        using HttpHandle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
+        const HttpHandle session(WinHttpOpen(L"CryptoAPI-HKP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                             WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0), &WinHttpCloseHandle);
+        if (!session || !WinHttpSetTimeouts(session.get(), 10000, 10000, 10000, 10000))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        const HttpHandle connection(WinHttpConnect(session.get(), host.c_str(), port, 0), &WinHttpCloseHandle);
+        if (!connection)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        const HttpHandle request(WinHttpOpenRequest(connection.get(), postBody.empty() ? L"GET" : L"POST", target.c_str(), nullptr,
+                                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                     secure ? WINHTTP_FLAG_SECURE : 0), &WinHttpCloseHandle);
+        const DWORD bodySize = static_cast<DWORD>(postBody.size());
+        const wchar_t* headers = postBody.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Content-Type: application/x-www-form-urlencoded";
+        DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        if (!request || !WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy)) ||
+            !WinHttpSendRequest(request.get(), headers, postBody.empty() ? 0 : static_cast<DWORD>(-1),
+                                postBody.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(postBody.data()),
+                                bodySize, bodySize, 0) ||
+            !WinHttpReceiveResponse(request.get(), nullptr))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        DWORD statusSize = sizeof(status);
+        if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (status != HTTP_STATUS_OK || maxResponseSize == 0)
+        {
+            return NO_ERROR;
+        }
+        char chunk[8192];
+        for (;;)
+        {
+            DWORD read = 0;
+            if (!WinHttpReadData(request.get(), chunk, sizeof(chunk), &read))
+            {
+                return UNEXPECTED_ERROR;
+            }
+            if (read == 0)
+            {
+                break;
+            }
+            if (response.size() + read > maxResponseSize)
+            {
+                return INVALID_DATA;
+            }
+            response.append(chunk, read);
+        }
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+bool normalizeHkpFingerprint(const char* fingerprint, int size, std::string& normalized)
+{
+    if (fingerprint == nullptr || size != 40)
+    {
+        return false;
+    }
+    normalized.clear();
+    for (int index = 0; index < size; ++index)
+    {
+        const char ch = fingerprint[index];
+        if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F'))
+        {
+            normalized += ch;
+        }
+        else if (ch >= 'a' && ch <= 'f')
+        {
+            normalized += static_cast<char>(ch - 'a' + 'A');
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string formatHkpFingerprint(const unsigned char fingerprint[20])
+{
+    constexpr char hex[] = "0123456789ABCDEF";
+    std::string value;
+    for (int index = 0; index < 20; ++index)
+    {
+        value += hex[fingerprint[index] >> 4];
+        value += hex[fingerprint[index] & 15];
+    }
+    return value;
+}
+
+int fetchHkpPublicKey(const char* url, int urlSize, const std::string& fingerprint,
+                      bool& found, std::string& response, std::vector<unsigned char>& binary)
+{
+    std::wstring target = L"/pks/lookup?op=get&search=0x";
+    target.append(fingerprint.begin(), fingerprint.end());
+    DWORD httpStatus = 0;
+    const int status = requestHkp(url, urlSize, target, {}, 1024 * 1024, httpStatus, response);
+    if (status != NO_ERROR || httpStatus == HTTP_STATUS_NOT_FOUND)
+    {
+        return status;
+    }
+    if (httpStatus != HTTP_STATUS_OK)
+    {
+        return UNEXPECTED_ERROR;
+    }
+    constexpr char header[] = "-----BEGIN PGP PUBLIC KEY BLOCK-----";
+    if (response.compare(0, sizeof(header) - 1, header) != 0 ||
+        !decodeKeyBlockToBinary(reinterpret_cast<const unsigned char*>(response.data()), static_cast<int>(response.size()), binary))
+    {
+        return INVALID_DATA;
+    }
+    std::size_t pos = 0;
+    unsigned char tag = 0;
+    std::size_t length = 0;
+    if (!readPacketHeader(binary, pos, tag, length) || tag != PGP_TAG_PUBLIC_KEY ||
+        length < 6 || length > 65535 || length > binary.size() - pos || binary[pos] != 4)
+    {
+        return INVALID_DATA;
+    }
+    unsigned char actual[20];
+    unsigned char keyId[8];
+    const std::vector<unsigned char> primary(binary.begin() + pos, binary.begin() + pos + length);
+    computeFingerprintAndKeyId(primary, actual, keyId);
+    if (formatHkpFingerprint(actual) != fingerprint)
+    {
+        return INVALID_DATA;
+    }
+    pos += length;
+    while (pos < binary.size())
+    {
+        if (!readPacketHeader(binary, pos, tag, length) || length > binary.size() - pos ||
+            tag == PGP_TAG_PUBLIC_KEY || tag == PGP_TAG_SECRET_KEY || tag == PGP_TAG_SECRET_SUBKEY)
+        {
+            return INVALID_DATA;
+        }
+        pos += length;
+    }
+    // Return only the packet sequence checked above, even if the server appended more armor.
+    response = armorEncode("PGP PUBLIC KEY BLOCK", binary);
+    found = true;
+    return NO_ERROR;
+}
+
+bool verifyHkpPeerUpdate(const std::vector<unsigned char>& binary, const ParsedPeerPublicKeyBlock& parsed)
+{
+    std::size_t pos = 0;
+    unsigned char tag = 0;
+    std::size_t length = 0;
+    if (!readPacketHeader(binary, pos, tag, length))
+    {
+        return false;
+    }
+    const std::vector<unsigned char> master(binary.begin() + pos, binary.begin() + pos + length);
+    pos += length;
+    unsigned char ownerTag = tag;
+    std::vector<unsigned char> document;
+    std::set<std::pair<unsigned char, std::vector<unsigned char>>> subjects;
+    bool certified = true;
+    while (pos < binary.size())
+    {
+        const std::size_t packetStart = pos;
+        if (!readPacketHeader(binary, pos, tag, length))
+        {
+            return false;
+        }
+        const auto end = pos + length;
+        if (tag == PGP_TAG_USER_ID || tag == PGP_TAG_PUBLIC_SUBKEY || tag == PGP_TAG_USER_ATTRIBUTE)
+        {
+            if (!certified)
+            {
+                return false;
+            }
+            ownerTag = tag;
+            certified = tag == PGP_TAG_USER_ATTRIBUTE;
+            if (!certified)
+            {
+                const std::vector<unsigned char> body(binary.begin() + pos, binary.begin() + end);
+                if (!subjects.emplace(tag, body).second)
+                {
+                    return false;
+                }
+                document = tag == PGP_TAG_USER_ID ? buildUserIdCertificationDocument(master, body)
+                                                  : buildSubkeyBindingDocument(master, body);
+            }
+        }
+        else if (tag == PGP_TAG_SIGNATURE)
+        {
+            if (length < 2)
+            {
+                return false;
+            }
+            const unsigned char type = binary[pos + 1];
+            // The native peer model has no primary-revocation state. Do not apply such a block.
+            if (type == 0x20)
+            {
+                return false;
+            }
+            const bool uidCertification = ownerTag == PGP_TAG_USER_ID && type >= 0x10 && type <= 0x13;
+            const bool subkeyBinding = ownerTag == PGP_TAG_PUBLIC_SUBKEY && type == 0x18;
+            const bool uidRevocation = ownerTag == PGP_TAG_USER_ID && type == 0x30;
+            const bool subkeyRevocation = ownerTag == PGP_TAG_PUBLIC_SUBKEY && type == 0x28;
+            const bool revocation = uidRevocation || subkeyRevocation;
+            if (uidCertification || subkeyBinding || revocation)
+            {
+                const std::vector<unsigned char> signature(binary.begin() + packetStart, binary.begin() + end);
+                if (!verifyPeerKeySignature(parsed, document, signature))
+                {
+                    unsigned char issuer[8];
+                    const bool thirdPartyRevocation = uidRevocation && findIssuerKeyIdOfSignaturePacket(signature, issuer) &&
+                        std::memcmp(issuer, parsed.masterKeyId, sizeof(issuer)) != 0;
+                    if (!uidCertification && !thirdPartyRevocation)
+                    {
+                        return false;
+                    }
+                }
+                else if (!revocation)
+                {
+                    certified = true;
+                }
+            }
+        }
+        pos = end;
+    }
+    return certified;
+}
+} // namespace
+
+int CPgpEngine::SearchKeys(const char* keyserverUrl, int keyserverUrlSize, const char* query, int querySize,
+                           int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const
+{
+    if (outputBufferSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputBufferSize = 0;
+    if (query == nullptr || querySize <= 0 || outputBufferCapacity < 0 || std::memchr(query, '\0', querySize) ||
+        !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, query, querySize, nullptr, 0))
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::wstring target = L"/pks/lookup?op=index&options=mr&fingerprint=on&search=";
+        appendHkpEscaped(target, std::string(query, querySize));
+        DWORD httpStatus = 0;
+        std::string records;
+        const int status = requestHkp(keyserverUrl, keyserverUrlSize, target, {}, 1024 * 1024, httpStatus, records);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        if (httpStatus == HTTP_STATUS_NOT_FOUND)
+        {
+            records = "info:1:0\n";
+        }
+        else if (httpStatus != HTTP_STATUS_OK)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (records.compare(0, 7, "info:1:") != 0 || records.find('\0') != std::string::npos)
+        {
+            return INVALID_DATA;
+        }
+        return writeInspectionRecords(records, outputBufferCapacity, outputBuffer, outputBufferSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngine::ReceiveKey(const char* keyserverUrl, int keyserverUrlSize, const char* fingerprint, int fingerprintSize,
+                           bool* found, int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const
+{
+    if (found == nullptr || outputBufferSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *found = false;
+    *outputBufferSize = 0;
+    try
+    {
+        std::string normalized;
+        if (outputBufferCapacity < 0 || !normalizeHkpFingerprint(fingerprint, fingerprintSize, normalized))
+        {
+            return INVALID_ARGUMENT;
+        }
+        std::string response;
+        std::vector<unsigned char> binary;
+        const int status = fetchHkpPublicKey(keyserverUrl, keyserverUrlSize, normalized, *found, response, binary);
+        return status == NO_ERROR && *found
+            ? writeInspectionRecords(response, outputBufferCapacity, outputBuffer, outputBufferSize)
+            : status;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngine::SendKey(const char* keyserverUrl, int keyserverUrlSize) const
+{
+    if (!impl_ || !impl_->ownKeyGenerated)
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::vector<unsigned char> publicBlock;
+        std::vector<unsigned char> secretBlock;
+        renderOwnKeyBlocks(publicBlock, secretBlock);
+        std::string body = "keytext=";
+        appendHkpEscaped(body, armorEncode("PGP PUBLIC KEY BLOCK", publicBlock));
+        if (body.size() > MAXDWORD)
+        {
+            return INVALID_DATA;
+        }
+        DWORD httpStatus = 0;
+        std::string response;
+        const int status = requestHkp(keyserverUrl, keyserverUrlSize, L"/pks/add", body, 0, httpStatus, response);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        return httpStatus >= 200 && httpStatus < 300 ? NO_ERROR : UNEXPECTED_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngine::RefreshPeerKey(const char* keyserverUrl, int keyserverUrlSize, bool* updated)
+{
+    if (updated == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *updated = false;
+    if (!impl_ || !impl_->peerKeyImported)
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        bool found = false;
+        std::string response;
+        std::vector<unsigned char> binary;
+        const int status = fetchHkpPublicKey(keyserverUrl, keyserverUrlSize, formatHkpFingerprint(impl_->peerMasterFingerprint),
+                                             found, response, binary);
+        if (status != NO_ERROR || !found)
+        {
+            return status;
+        }
+        ParsedPeerPublicKeyBlock parsed;
+        if (!parsePeerPublicKeyBlock(binary, parsed) || !verifyHkpPeerUpdate(binary, parsed))
+        {
+            return INVALID_DATA;
+        }
+        // A server may have an older snapshot. Preserve previously observed revocations.
+        for (const auto& subkey : impl_->peerSubkeys)
+        {
+            if (subkey.isRevoked && std::none_of(parsed.subkeys.begin(), parsed.subkeys.end(), [&](const PgpPeerSubkey& candidate)
+                { return candidate.isRevoked && std::memcmp(subkey.fingerprint, candidate.fingerprint, 20) == 0; }))
+            {
+                return INVALID_DATA;
+            }
+        }
+        for (const auto& uid : impl_->peerUserIds)
+        {
+            if (uid.isRevoked && std::none_of(parsed.userIds.begin(), parsed.userIds.end(), [&](const PgpPeerUserId& candidate)
+                { return candidate.isRevoked && uid.uidText == candidate.uidText; }))
+            {
+                return INVALID_DATA;
+            }
+        }
+        const int importStatus = ImportPeerPublicKey(binary.data(), static_cast<int>(binary.size()));
+        *updated = importStatus == NO_ERROR;
+        return importStatus;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::AddAdditionalDecryptionSubkey(const unsigned char* keyBlock, int keyBlockSize, const char* fingerprint, int fingerprintSize, const char* password, int passwordSize)
+{
+    try
+    {
+        std::string normalized;
+        if (!impl_ || !impl_->ownKeyGenerated || keyBlock == nullptr || keyBlockSize <= 0 ||
+            password == nullptr || passwordSize <= 0 || !checkPasswordHash(impl_->passwordCheckHash, password, passwordSize) ||
+            !normalizeHkpFingerprint(fingerprint, fingerprintSize, normalized))
+        {
+            return INVALID_ARGUMENT;
+        }
+        std::vector<unsigned char> binary;
+        ParsedPeerPublicKeyBlock source;
+        if (!decodeKeyBlockToBinary(keyBlock, keyBlockSize, binary) || !parsePeerPublicKeyBlock(binary, source) ||
+            std::memcmp(source.masterFingerprint, impl_->ownMasterFingerprint, 20) == 0)
+        {
+            return INVALID_DATA;
+        }
+        const auto found = std::find_if(source.subkeys.begin(), source.subkeys.end(), [&](const auto& subkey)
+        {
+            return formatHkpFingerprint(subkey.fingerprint) == normalized;
+        });
+        const auto now = static_cast<std::uint64_t>(std::time(nullptr));
+        if (found == source.subkeys.end() || found->isRevoked || found->isAdsk || found->isEd25519 ||
+            !found->haveKeyFlags || (found->keyFlags & 0x0C) == 0 ||
+            (found->expirationSeconds != 0 && static_cast<std::uint64_t>(found->creationTime) + found->expirationSeconds <= now) ||
+            !verifyPeerSubkeySignature(source, *found, found->binding))
+        {
+            return INVALID_DATA;
+        }
+        if (std::any_of(impl_->ownAdsks.begin(), impl_->ownAdsks.end(), [&](const auto& entry) { return entry.body == found->publicBody; }))
+        {
+            return NO_ERROR;
+        }
+
+        std::vector<unsigned char> hashedSubpackets;
+        appendSubpacket(hashedSubpackets, 27, {0, 4});
+        if (found->expirationSeconds != 0)
+        {
+            appendAll(hashedSubpackets, buildKeyExpirationSubpacket(found->expirationSeconds));
+        }
+        const auto document = buildSubkeyBindingDocument(buildOwnMasterPubBody(), found->publicBody);
+        auto signature = signWithOwnMasterKey(0x18, document, hashedSubpackets);
+        if (signature.empty())
+        {
+            return UNEXPECTED_ERROR;
+        }
+        impl_->ownAdsks.push_back({found->publicBody, std::move(signature)});
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::AddDesignatedRevoker(const unsigned char* keyBlock, int keyBlockSize, const char* password, int passwordSize)
+{
+    try
+    {
+        if (!impl_ || !impl_->ownKeyGenerated || keyBlock == nullptr || keyBlockSize <= 0 ||
+            password == nullptr || passwordSize <= 0 || !checkPasswordHash(impl_->passwordCheckHash, password, passwordSize))
+        {
+            return INVALID_ARGUMENT;
+        }
+
+        std::vector<unsigned char> binary;
+        ParsedPeerPublicKeyBlock revoker;
+        if (!decodeKeyBlockToBinary(keyBlock, keyBlockSize, binary) || !parsePeerPublicKeyBlock(binary, revoker))
+        {
+            return INVALID_DATA;
+        }
+        if (std::memcmp(revoker.masterFingerprint, impl_->ownMasterFingerprint, 20) == 0)
+        {
+            return INVALID_ARGUMENT;
+        }
+
+        const unsigned char algorithm = revoker.masterEcdsa ? PGP_ALGO_ECDSA :
+            revoker.masterAlgorithm == PGP_KEY_ALGORITHM_RSA ? PGP_ALGO_RSA : PGP_ALGO_EDDSA;
+        std::vector<unsigned char> revocationKey{0x80, algorithm};
+        revocationKey.insert(revocationKey.end(), revoker.masterFingerprint, revoker.masterFingerprint + 20);
+        std::vector<unsigned char> hashedSubpackets;
+        appendSubpacket(hashedSubpackets, 12, revocationKey);
+        const auto document = buildKeyHashPrefix(buildOwnMasterPubBody());
+        auto signature = signWithOwnMasterKey(0x1F, document, hashedSubpackets);
+        if (signature.empty())
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (std::find(impl_->ownDirectSignatures.begin(), impl_->ownDirectSignatures.end(), signature) ==
+            impl_->ownDirectSignatures.end())
+        {
+            impl_->ownDirectSignatures.push_back(std::move(signature));
+        }
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::GenerateDesignatedRevocation(const unsigned char* keyBlock, int keyBlockSize, const char* password, int passwordSize, int capacity, char* output, int* outputSize)
+{
+    if (outputSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputSize = 0;
+    try
+    {
+        if (!impl_ || !impl_->ownKeyGenerated || keyBlock == nullptr || keyBlockSize <= 0 || capacity < 0 ||
+            password == nullptr || passwordSize <= 0 || !checkPasswordHash(impl_->passwordCheckHash, password, passwordSize))
+        {
+            return INVALID_ARGUMENT;
+        }
+
+        std::vector<unsigned char> binary;
+        ParsedPeerPublicKeyBlock owner;
+        if (!decodeKeyBlockToBinary(keyBlock, keyBlockSize, binary) || !parsePeerPublicKeyBlock(binary, owner) ||
+            std::memcmp(owner.masterFingerprint, impl_->ownMasterFingerprint, 20) == 0)
+        {
+            return INVALID_DATA;
+        }
+        std::size_t pos = 0;
+        std::size_t length = 0;
+        unsigned char tag = 0;
+        if (!readPacketHeader(binary, pos, tag, length) || tag != PGP_TAG_PUBLIC_KEY ||
+            length < 6 || length > 65535 || length > binary.size() - pos)
+        {
+            return INVALID_DATA;
+        }
+        const std::vector<unsigned char> master(binary.begin() + pos, binary.begin() + pos + length);
+        unsigned char fingerprint[20];
+        unsigned char keyId[8];
+        computeFingerprintAndKeyId(master, fingerprint, keyId);
+        if (std::memcmp(fingerprint, owner.masterFingerprint, sizeof(fingerprint)) != 0)
+        {
+            return INVALID_DATA;
+        }
+
+        const std::size_t insertion = pos + length;
+        pos = insertion;
+        const auto document = buildKeyHashPrefix(master);
+        const unsigned char algorithm = impl_->ownPrimeMaster ? PGP_ALGO_ECDSA :
+            impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA ? PGP_ALGO_RSA : PGP_ALGO_EDDSA;
+        bool designated = false;
+        while (pos < binary.size())
+        {
+            const auto start = pos;
+            if (!readPacketHeader(binary, pos, tag, length) || length > binary.size() - pos ||
+                tag == PGP_TAG_PUBLIC_KEY || tag == PGP_TAG_SECRET_KEY || tag == PGP_TAG_SECRET_SUBKEY)
+            {
+                return INVALID_DATA;
+            }
+            const auto end = pos + length;
+            if (!designated && tag == PGP_TAG_SIGNATURE && length >= 6 &&
+                binary[pos] == 4 && binary[pos + 1] == 0x1F)
+            {
+                const auto hashedLength = readBigEndian16(binary, pos + 4);
+                std::size_t sub = pos + 6;
+                if (hashedLength > end - sub)
+                {
+                    return INVALID_DATA;
+                }
+                const auto hashedEnd = sub + hashedLength;
+                while (sub < hashedEnd)
+                {
+                    std::size_t size = 0;
+                    if (!readSignatureSubpacketLength(binary, sub, hashedEnd, size) ||
+                        size == 0 || size > hashedEnd - sub)
+                    {
+                        return INVALID_DATA;
+                    }
+                    if (size == 23 && (binary[sub] & 0x7F) == 12 && (binary[sub + 1] & 0x80) != 0 &&
+                        binary[sub + 2] == algorithm &&
+                        std::memcmp(binary.data() + sub + 3, impl_->ownMasterFingerprint, 20) == 0)
+                    {
+                        const std::vector<unsigned char> signature(binary.begin() + start, binary.begin() + end);
+                        bool valid = false;
+                        const bool checked = owner.masterEcdsa ? verifyEcdsaDocument(*owner.masterEcdsa, document, signature, &valid) :
+                            owner.masterAlgorithm == PGP_KEY_ALGORITHM_RSA
+                            ? verifySignaturePacket(owner.masterRsaKey, document, signature, &valid)
+                            : verifyEd25519SignaturePacket(owner.masterEd25519Key, document, signature, &valid);
+                        designated = checked && valid;
+                        break;
+                    }
+                    sub += size;
+                }
+            }
+            pos = end;
+        }
+        if (!designated)
+        {
+            return INVALID_DATA;
+        }
+
+        const auto signature = signWithOwnMasterKey(0x20, document, {});
+        if (signature.empty())
+        {
+            return UNEXPECTED_ERROR;
+        }
+        binary.insert(binary.begin() + insertion, signature.begin(), signature.end());
+        const auto armored = armorEncode("PGP PUBLIC KEY BLOCK", binary);
+        if (armored.size() > INT_MAX)
+        {
+            return INVALID_DATA;
+        }
+        *outputSize = static_cast<int>(armored.size());
+        if (output == nullptr || capacity < *outputSize)
+        {
+            return BUFFER_TOO_SMALL;
+        }
+        std::memcpy(output, armored.data(), armored.size());
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::AddPhotoId(const unsigned char* jpeg, int jpegSize, const char* password, int passwordSize)
+{
+    try
+    {
+        if (!impl_ || !impl_->ownKeyGenerated || jpeg == nullptr || jpegSize < 4 ||
+            jpegSize > 1024 * 1024 || password == nullptr || passwordSize <= 0 ||
+            !checkPasswordHash(impl_->passwordCheckHash, password, passwordSize))
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (jpeg[0] != 0xFF || jpeg[1] != 0xD8 || jpeg[jpegSize - 2] != 0xFF || jpeg[jpegSize - 1] != 0xD9)
+        {
+            return INVALID_DATA;
+        }
+
+        PgpOwnSignedPacket photo;
+        std::vector<unsigned char> attributeHeader(16, 0);
+        attributeHeader[0] = 16;
+        attributeHeader[2] = 1;
+        attributeHeader[3] = 1;
+        attributeHeader.insert(attributeHeader.end(), jpeg, jpeg + jpegSize);
+        appendSubpacket(photo.body, 1, attributeHeader);
+        const auto master = buildOwnMasterPubBody();
+        const auto document = buildUserIdCertificationDocument(master, photo.body, 0xD1);
+        photo.certification = signWithOwnMasterKey(0x13, document, {});
+        if (photo.certification.empty())
+        {
+            return UNEXPECTED_ERROR;
+        }
+        impl_->ownPhotos.push_back(std::move(photo));
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::GetKeyBlockJpegPhoto(const unsigned char* keyBlock, int keyBlockSize, int photoIndex, int capacity, unsigned char* output, int* outputSize) const
+{
+    if (outputSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputSize = 0;
+    try
+    {
+        if (keyBlock == nullptr || keyBlockSize <= 0 || photoIndex < 0 || capacity < 0)
+        {
+            return INVALID_ARGUMENT;
+        }
+        std::vector<unsigned char> binary;
+        if (!decodeKeyBlockToBinary(keyBlock, keyBlockSize, binary))
+        {
+            return INVALID_DATA;
+        }
+        std::size_t pos = 0;
+        std::size_t length = 0;
+        unsigned char tag = 0;
+        if (!readPacketHeader(binary, pos, tag, length) || tag != PGP_TAG_PUBLIC_KEY ||
+            length < 6 || length > binary.size() - pos)
+        {
+            return INVALID_DATA;
+        }
+        pos += length;
+        const unsigned char* photo = nullptr;
+        int photoSize = 0;
+        while (pos < binary.size())
+        {
+            if (!readPacketHeader(binary, pos, tag, length) || length > binary.size() - pos ||
+                tag == PGP_TAG_PUBLIC_KEY || tag == PGP_TAG_SECRET_KEY || tag == PGP_TAG_SECRET_SUBKEY)
+            {
+                return INVALID_DATA;
+            }
+            const auto end = pos + length;
+            if (tag == PGP_TAG_USER_ATTRIBUTE)
+            {
+                while (pos < end)
+                {
+                    std::size_t attributeSize = 0;
+                    if (!readSignatureSubpacketLength(binary, pos, end, attributeSize) ||
+                        attributeSize == 0 || attributeSize > end - pos)
+                    {
+                        return INVALID_DATA;
+                    }
+                    if (binary[pos] == 1)
+                    {
+                        if (attributeSize < 5)
+                        {
+                            return INVALID_DATA;
+                        }
+                        const auto* header = binary.data() + pos + 1;
+                        const std::size_t headerSize = header[0] | (std::size_t(header[1]) << 8);
+                        if (headerSize < 4 || headerSize >= attributeSize - 1)
+                        {
+                            return INVALID_DATA;
+                        }
+                        if (header[2] == 1 && header[3] == 1)
+                        {
+                            if (headerSize != 16 || attributeSize - 1 - headerSize < 2 ||
+                                header[headerSize] != 0xFF || header[headerSize + 1] != 0xD8)
+                            {
+                                return INVALID_DATA;
+                            }
+                            if (photoIndex-- == 0)
+                            {
+                                photo = header + headerSize;
+                                photoSize = static_cast<int>(attributeSize - 1 - headerSize);
+                            }
+                        }
+                    }
+                    pos += attributeSize;
+                }
+            }
+            pos = end;
+        }
+        if (photo == nullptr)
+        {
+            return INVALID_ARGUMENT;
+        }
+        *outputSize = photoSize;
+        if (output == nullptr || capacity < photoSize)
+        {
+            return BUFFER_TOO_SMALL;
+        }
+        std::memcpy(output, photo, photoSize);
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::ImportPeerPublicKeyFromKbx(const char* filePath, const char* fingerprint, int fingerprintSize, bool* found)
+{
+    if (found == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *found = false;
+    try
+    {
+        std::wstring path;
+        std::string normalized;
+        if (!impl_ || !convertUtf8PathToWide(filePath, path) || path.empty() ||
+            !normalizeHkpFingerprint(fingerprint, fingerprintSize, normalized))
+        {
+            return INVALID_ARGUMENT;
+        }
+
+        constexpr std::streamoff maxKbxSize = 64 * 1024 * 1024;
+        constexpr std::size_t headerSize = 32;
+        std::ifstream input(std::filesystem::path(path), std::ios::binary | std::ios::ate);
+        if (!input)
+        {
+            return FILE_IO_ERROR;
+        }
+        const auto fileSize = input.tellg();
+        if (fileSize == std::streampos(-1))
+        {
+            return FILE_IO_ERROR;
+        }
+        if (fileSize < static_cast<std::streamoff>(headerSize) || fileSize > maxKbxSize)
+        {
+            return INVALID_DATA;
+        }
+        std::vector<unsigned char> file(static_cast<std::size_t>(fileSize));
+        input.seekg(0);
+        if (!input.read(reinterpret_cast<char*>(file.data()), static_cast<std::streamsize>(file.size())))
+        {
+            return FILE_IO_ERROR;
+        }
+
+        const auto readU32 = [](const unsigned char* bytes)
+        {
+            return (std::uint32_t(bytes[0]) << 24) | (std::uint32_t(bytes[1]) << 16) |
+                   (std::uint32_t(bytes[2]) << 8) | std::uint32_t(bytes[3]);
+        };
+        if (readU32(file.data()) != headerSize || file[4] != 1 || file[5] != 1 ||
+            std::memcmp(file.data() + 8, "KBXf", 4) != 0)
+        {
+            return INVALID_DATA;
+        }
+
+        std::vector<unsigned char> selected;
+        for (std::size_t offset = headerSize; offset < file.size();)
+        {
+            const auto* blob = file.data() + offset;
+            if (file.size() - offset < 5)
+            {
+                return INVALID_DATA;
+            }
+            const std::size_t blobSize = readU32(blob);
+            if (blobSize < 5 || blobSize > file.size() - offset || blob[4] == 1)
+            {
+                return INVALID_DATA;
+            }
+            offset += blobSize;
+            if (blob[4] != 2)
+            {
+                continue;
+            }
+
+            constexpr std::size_t checksumSize = CryptoPP::SHA1::DIGESTSIZE;
+            if (blobSize < 20 + checksumSize)
+            {
+                return INVALID_DATA;
+            }
+            if (blob[5] != 1 && blob[5] != 2)
+            {
+                return NOT_IMPLEMENTED;
+            }
+            const std::size_t keyCount = (std::size_t(blob[16]) << 8) | blob[17];
+            const std::size_t keyInfoSize = (std::size_t(blob[18]) << 8) | blob[19];
+            const std::size_t dataOffset = readU32(blob + 8);
+            const std::size_t dataSize = readU32(blob + 12);
+            const std::size_t checksumOffset = blobSize - checksumSize;
+            if (keyCount == 0 || keyInfoSize < (blob[5] == 1 ? 28u : 56u) ||
+                dataOffset < 20 || dataOffset > checksumOffset ||
+                keyCount > (dataOffset - 20) / keyInfoSize ||
+                dataSize == 0 || dataSize > checksumOffset - dataOffset)
+            {
+                return INVALID_DATA;
+            }
+            if ((blob[5] == 2 && (blob[53] & 0x80) != 0) ||
+                formatHkpFingerprint(blob + 20) != normalized)
+            {
+                continue;
+            }
+
+            unsigned char checksum[checksumSize];
+            CryptoPP::SHA1().CalculateDigest(checksum, blob, checksumOffset);
+            if (!selected.empty() || (blob[7] & 1) != 0 ||
+                std::memcmp(checksum, blob + checksumOffset, checksumSize) != 0)
+            {
+                return INVALID_DATA;
+            }
+            selected.assign(blob + dataOffset, blob + dataOffset + dataSize);
+            std::size_t pos = 0;
+            std::size_t length = 0;
+            unsigned char tag = 0;
+            if (!readPacketHeader(selected, pos, tag, length) || tag != PGP_TAG_PUBLIC_KEY ||
+                length < 6 || length > 65535 || length > selected.size() - pos || selected[pos] != 4)
+            {
+                return INVALID_DATA;
+            }
+            unsigned char actual[20];
+            unsigned char keyId[8];
+            const std::vector<unsigned char> primary(selected.begin() + pos, selected.begin() + pos + length);
+            computeFingerprintAndKeyId(primary, actual, keyId);
+            if (formatHkpFingerprint(actual) != normalized)
+            {
+                return INVALID_DATA;
+            }
+            pos += length;
+            while (pos < selected.size())
+            {
+                if (!readPacketHeader(selected, pos, tag, length) || length > selected.size() - pos ||
+                    tag == PGP_TAG_PUBLIC_KEY || tag == PGP_TAG_SECRET_KEY || tag == PGP_TAG_SECRET_SUBKEY)
+                {
+                    return INVALID_DATA;
+                }
+                pos += length;
+            }
+        }
+
+        if (selected.empty())
+        {
+            return NO_ERROR;
+        }
+        const int status = ImportPeerPublicKey(selected.data(), static_cast<int>(selected.size()));
+        *found = status == NO_ERROR;
+        return status;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+namespace
+{
+constexpr std::streamoff maxSavedIdentitySize = 4 * 1024 * 1024;
+
+struct SensitiveIdentityBytes
+{
+    std::vector<unsigned char> data;
+    ~SensitiveIdentityBytes()
+    {
+        if (!data.empty())
+        {
+            SecureZeroMemory(data.data(), data.size());
+        }
+    }
+};
+
+bool unlockNativeSecretMaterial(const std::vector<unsigned char>& body, std::size_t pos, const char* password,
+                                int passwordSize, std::vector<unsigned char>& plaintext)
+{
+    if (pos > body.size() || body.size() - pos <= 29 + 20 ||
+        body[pos] != 254 || body[pos + 2] != 3)
+    {
+        return false;
+    }
+    const auto cipher = body[pos + 1];
+    const auto hash = body[pos + 3];
+    if (cipher < PGP_SYMMETRIC_AES128 || cipher > PGP_SYMMETRIC_AES256 ||
+        hash < PGP_S2K_HASH_SHA256 || hash > PGP_S2K_HASH_SHA224)
+    {
+        return false;
+    }
+    const auto keySize = pgpSymmetricSessionKeyLength(body[pos + 1]);
+    const PgpS2kParameters s2k{body[pos + 12], static_cast<PgpS2kHashAlgorithm>(hash),
+                             static_cast<PgpSymmetricAlgorithm>(cipher)};
+    SensitiveIdentityBytes key{deriveS2kKey(password, passwordSize, body.data() + pos + 4, s2k, keySize)};
+    if (key.data.size() != keySize)
+    {
+        return false;
+    }
+    plaintext.resize(body.size() - pos - 29);
+    CryptoPP::CFB_Mode<CryptoPP::AES>::Decryption decrypt;
+    decrypt.SetKeyWithIV(key.data.data(), key.data.size(), body.data() + pos + 13, 16);
+    decrypt.ProcessData(plaintext.data(), body.data() + pos + 29, plaintext.size());
+    const std::size_t mpiSize = plaintext.size() - 20;
+    unsigned char digest[20];
+    CryptoPP::SHA1().CalculateDigest(digest, plaintext.data(), mpiSize);
+    return CryptoPP::VerifyBufsEqual(digest, plaintext.data() + mpiSize, sizeof(digest));
+}
+
+bool unlockNativeRsaPacket(const std::vector<unsigned char>& body, const char* password, int passwordSize,
+                           std::vector<unsigned char>& publicBody, CryptoPP::RSA::PrivateKey& privateKey)
+{
+    if (body.size() < 6 || body[0] != 4 || body[5] != PGP_ALGO_RSA)
+    {
+        return false;
+    }
+    std::size_t pos = 6;
+    CryptoPP::Integer n, e;
+    SensitiveIdentityBytes unlocked;
+    if (!readMpi(body, pos, n) || !readMpi(body, pos, e) ||
+        !unlockNativeSecretMaterial(body, pos, password, passwordSize, unlocked.data))
+    {
+        return false;
+    }
+    const auto& plaintext = unlocked.data;
+    const auto mpiSize = plaintext.size() - 20;
+    std::size_t mpi = 0;
+    CryptoPP::Integer d, p, q, u;
+    const CryptoPP::Integer one = CryptoPP::Integer::One();
+    if (!readMpi(plaintext, mpi, d) || !readMpi(plaintext, mpi, p) || !readMpi(plaintext, mpi, q) ||
+        !readMpi(plaintext, mpi, u) || mpi != mpiSize || p <= one || q <= one || p * q != n ||
+        (u * p) % q != one)
+    {
+        return false;
+    }
+    privateKey.Initialize(n, e, d, p, q, d % (p - one), d % (q - one), q.InverseMod(p));
+    CryptoPP::AutoSeededRandomPool rng;
+    if (!privateKey.Validate(rng, 2))
+    {
+        return false;
+    }
+    publicBody.assign(body.begin(), body.begin() + pos);
+    return true;
+}
+
+std::shared_ptr<const PgpOwnPrimeKey> unlockNativePrimePacket(const std::vector<unsigned char>& body, const char* password, int passwordSize)
+{
+    if (body.size() < 10 || body[0] != 4 || (body[5] != PGP_ALGO_ECDSA && body[5] != PGP_ALGO_ECDH))
+    {
+        return {};
+    }
+    const std::size_t mpi = 7 + body[6];
+    if (mpi + 2 > body.size())
+    {
+        return {};
+    }
+    const auto width = (readBigEndian16(body, mpi) + 7u) / 8;
+    std::size_t protection = mpi + 2 + width;
+    if (body[5] == PGP_ALGO_ECDH)
+    {
+        protection += 4;
+    }
+    if (protection >= body.size())
+    {
+        return {};
+    }
+    auto key = std::make_shared<PgpOwnPrimeKey>();
+    key->publicBody.assign(body.begin(), body.begin() + protection);
+    std::shared_ptr<const PgpEcdsaPublicKey> publicKey;
+    if (body[5] == PGP_ALGO_ECDH)
+    {
+        key->ecdh = parsePrimeEcdhPublicKey(key->publicBody);
+        if (key->ecdh)
+        {
+            publicKey = key->ecdh->key;
+        }
+    }
+    else
+    {
+        publicKey = parsePrimeEcPoint(key->publicBody, PGP_ALGO_ECDSA);
+    }
+    SensitiveIdentityBytes clear;
+    if (!publicKey || !unlockNativeSecretMaterial(body, protection, password, passwordSize, clear.data))
+    {
+        return {};
+    }
+    std::size_t scalarPos = 0;
+    CryptoPP::Integer scalar;
+    const auto& parameters = publicKey->GetGroupParameters();
+    if (!readMpi(clear.data, scalarPos, scalar) || scalarPos != clear.data.size() - 20 ||
+        scalar <= 0 || scalar >= parameters.GetSubgroupOrder())
+    {
+        return {};
+    }
+    key->secret.Initialize(parameters, scalar);
+    PgpEcdsaPublicKey calculated;
+    key->secret.MakePublicKey(calculated);
+    if (calculated.GetPublicElement() != publicKey->GetPublicElement())
+    {
+        return {};
+    }
+    const auto fieldWidth = parameters.GetCurve().GetField().MaxElementByteLength();
+    key->hash = fieldWidth <= 32 ? 8 : fieldWidth <= 48 ? 9 : 10;
+    return key;
+}
+// -----------------------------------------------------------------------------
+
+bool unlockNativeCurvePacket(const std::vector<unsigned char>& body, const char* password, int passwordSize,
+                             bool signing, std::vector<unsigned char>& publicBody,
+                             unsigned char privateKey[32], unsigned char publicKey[32])
+{
+    const auto* oid = signing ? PGP_ED25519_OID : PGP_X25519_OID;
+    const auto oidSize = signing ? sizeof(PGP_ED25519_OID) : sizeof(PGP_X25519_OID);
+    std::size_t pos = 7 + oidSize;
+    if (body.size() < pos || body[0] != 4 || body[5] != (signing ? PGP_ALGO_EDDSA : PGP_ALGO_ECDH) ||
+        body[6] != oidSize || std::memcmp(body.data() + 7, oid, oidSize) != 0 ||
+        !readNativePointMpi(body, pos, publicKey))
+    {
+        return false;
+    }
+    if (!signing)
+    {
+        constexpr unsigned char parameters[] = {3, 1, 8, 7};
+        if (body.size() - pos < sizeof(parameters) || std::memcmp(body.data() + pos, parameters, sizeof(parameters)) != 0)
+        {
+            return false;
+        }
+        pos += sizeof(parameters);
+    }
+    SensitiveIdentityBytes unlocked;
+    CryptoPP::Integer scalar;
+    std::size_t mpi = 0;
+    if (!unlockNativeSecretMaterial(body, pos, password, passwordSize, unlocked.data) ||
+        !readMpi(unlocked.data, mpi, scalar) || mpi != unlocked.data.size() - 20 || scalar.ByteCount() > 32)
+    {
+        return false;
+    }
+    scalar.Encode(privateKey, 32);
+    unsigned char derived[32];
+    if (signing)
+    {
+        const CryptoPP::ed25519Signer signer(privateKey);
+        const auto& key = static_cast<const CryptoPP::ed25519PrivateKey&>(signer.GetPrivateKey());
+        std::memcpy(derived, key.GetPublicKeyBytePtr(), 32);
+    }
+    else
+    {
+        CryptoPP::AutoSeededRandomPool rng;
+        CryptoPP::x25519().GeneratePublicKey(rng, privateKey, derived);
+    }
+    if (!CryptoPP::VerifyBufsEqual(publicKey, derived, sizeof(derived)))
+    {
+        return false;
+    }
+    publicBody.assign(body.begin(), body.begin() + pos);
+    return true;
+}
+
+std::uint32_t readIdentityTime(const std::vector<unsigned char>& body, std::size_t offset)
+{
+    return (static_cast<std::uint32_t>(body[offset]) << 24) |
+           (static_cast<std::uint32_t>(body[offset + 1]) << 16) |
+           (static_cast<std::uint32_t>(body[offset + 2]) << 8) | body[offset + 3];
+}
+
+void readUidFlags(const std::vector<unsigned char>& signatureBody, PgpOwnUserId& uid)
+{
+    const std::size_t end = 6 + readBigEndian16(signatureBody, 4);
+    for (std::size_t pos = 6; pos < end;)
+    {
+        std::size_t size = 0;
+        if (!readSignatureSubpacketLength(signatureBody, pos, end, size) || size == 0 || size > end - pos)
+        {
+            return;
+        }
+        const unsigned char type = signatureBody[pos] & 0x7F;
+        if (type == 2 && size == 5)
+        {
+            uid.certCreationTime = readIdentityTime(signatureBody, pos + 1);
+        }
+        else if (type == 25 && size == 2)
+        {
+            uid.isPrimary = signatureBody[pos + 1] != 0;
+        }
+        pos += size;
+    }
+}
+} // namespace
+
+int CPgpEngine::SaveOwnIdentity(const char* directory) const
+{
+    if (!impl_ || !impl_->ownKeyGenerated || directory == nullptr || *directory == '\0')
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::wstring wide;
+        if (!convertUtf8PathToWide(directory, wide))
+        {
+            return INVALID_ARGUMENT;
+        }
+        const auto folder = std::filesystem::absolute(wide);
+        std::filesystem::create_directories(folder);
+        const auto destination = folder / (formatHkpFingerprint(impl_->ownMasterFingerprint) + ".asc");
+        std::vector<unsigned char> publicBlock, secretBlock;
+        renderOwnKeyBlocks(publicBlock, secretBlock);
+        const auto armored = armorEncode("PGP PRIVATE KEY BLOCK", secretBlock);
+        if (armored.empty() || armored.size() > maxSavedIdentitySize)
+        {
+            return INVALID_DATA;
+        }
+        wchar_t temporary[MAX_PATH];
+        if (!GetTempFileNameW(folder.c_str(), L"pgp", 0, temporary))
+        {
+            return FILE_IO_ERROR;
+        }
+        struct RemoveTemporaryFile
+        {
+            const wchar_t* path;
+            ~RemoveTemporaryFile() { DeleteFileW(path); }
+        } cleanup{temporary};
+        std::ofstream output(std::filesystem::path(temporary), std::ios::binary | std::ios::trunc);
+        output.write(armored.data(), static_cast<std::streamsize>(armored.size()));
+        output.close();
+        return output && MoveFileW(temporary, destination.c_str()) ? NO_ERROR : FILE_IO_ERROR;
+    }
+    catch (...)
+    {
+        return FILE_IO_ERROR;
+    }
+}
+
+namespace
+{
+int readSavedIdentity(const std::filesystem::path& path, std::vector<unsigned char>& binary)
+{
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input)
+    {
+        return FILE_IO_ERROR;
+    }
+    const auto size = input.tellg();
+    if (size <= 0 || size > maxSavedIdentitySize)
+    {
+        return INVALID_DATA;
+    }
+    std::string armored(static_cast<std::size_t>(size), '\0');
+    input.seekg(0);
+    if (!input.read(armored.data(), static_cast<std::streamsize>(size)))
+    {
+        return FILE_IO_ERROR;
+    }
+    std::string label;
+    return armorDecode(armored, label, binary) && label == "PGP PRIVATE KEY BLOCK" ? NO_ERROR : INVALID_DATA;
+}
+
+int matchesSavedUid(const std::filesystem::path& path, const std::string& query, bool& matches)
+{
+    std::vector<unsigned char> binary;
+    const int status = readSavedIdentity(path, binary);
+    if (status != NO_ERROR)
+    {
+        return status;
+    }
+    std::size_t pos = 0;
+    unsigned char tag = 0;
+    std::size_t length = 0;
+    if (!readPacketHeader(binary, pos, tag, length) || tag != PGP_TAG_SECRET_KEY || length > binary.size() - pos)
+    {
+        return INVALID_DATA;
+    }
+    pos += length;
+    matches = false;
+    while (pos < binary.size())
+    {
+        if (!readPacketHeader(binary, pos, tag, length) || length > binary.size() - pos)
+        {
+            return INVALID_DATA;
+        }
+        if (tag == PGP_TAG_USER_ID && !matches)
+        {
+            const auto begin = binary.begin() + pos;
+            const auto end = begin + length;
+            matches = std::search(begin, end, query.begin(), query.end(), [](unsigned char a, unsigned char b)
+            {
+                return std::tolower(a) == std::tolower(b);
+            }) != end;
+        }
+        pos += length;
+    }
+    return NO_ERROR;
+}
+
+int listSavedIdentities(const char* directory, const char* query, int querySize, bool byKeyId,
+                        int capacity, char* output, int* outputSize)
+{
+    if (outputSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputSize = 0;
+    try
+    {
+        std::wstring wide;
+        if (capacity < 0 || !convertUtf8PathToWide(directory, wide) || wide.empty())
+        {
+            return INVALID_ARGUMENT;
+        }
+        std::string term;
+        if (query != nullptr)
+        {
+            if (querySize <= 0 || std::memchr(query, '\0', querySize) != nullptr ||
+                (byKeyId && querySize != 16) ||
+                !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, query, querySize, nullptr, 0))
+            {
+                return INVALID_ARGUMENT;
+            }
+            term.assign(query, querySize);
+            if (byKeyId)
+            {
+                for (char& ch : term)
+                {
+                    if (!std::isxdigit(static_cast<unsigned char>(ch)))
+                    {
+                        return INVALID_ARGUMENT;
+                    }
+                    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                }
+            }
+        }
+        std::set<std::string> fingerprints;
+        for (const auto& entry : std::filesystem::directory_iterator(wide))
+        {
+            if (entry.path().extension() == L".asc" && !entry.is_symlink() && entry.is_regular_file())
+            {
+                const auto name = entry.path().stem().u8string();
+                std::string fingerprint;
+                if (name.size() == 40 && normalizeHkpFingerprint(reinterpret_cast<const char*>(name.data()), 40, fingerprint))
+                {
+                    bool matches = term.empty();
+                    if (!matches && byKeyId)
+                    {
+                        matches = fingerprint.compare(24, 16, term) == 0;
+                    }
+                    else if (!matches)
+                    {
+                        const int status = matchesSavedUid(entry.path(), term, matches);
+                        if (status != NO_ERROR)
+                        {
+                            return status;
+                        }
+                    }
+                    if (matches)
+                    {
+                        fingerprints.insert(std::move(fingerprint));
+                    }
+                }
+            }
+        }
+        std::string rows;
+        for (const auto& fingerprint : fingerprints)
+        {
+            rows += fingerprint;
+            rows += '\n';
+        }
+        if (rows.size() > INT_MAX)
+        {
+            return INVALID_DATA;
+        }
+        return writeInspectionRecords(rows, capacity, output, outputSize);
+    }
+    catch (...)
+    {
+        return FILE_IO_ERROR;
+    }
+}
+} // namespace
+
+int CPgpEngine::ListOwnIdentities(const char* directory, int capacity, char* output, int* outputSize) const
+{
+    return listSavedIdentities(directory, nullptr, 0, false, capacity, output, outputSize);
+}
+
+int CPgpEngine::FindOwnIdentities(const char* directory, const char* query, int querySize, bool byKeyId,
+                                 int capacity, char* output, int* outputSize) const
+{
+    if (query == nullptr)
+    {
+        if (outputSize != nullptr)
+        {
+            *outputSize = 0;
+        }
+        return INVALID_ARGUMENT;
+    }
+    return listSavedIdentities(directory, query, querySize, byKeyId, capacity, output, outputSize);
+}
+
+int CPgpEngine::LoadOwnIdentity(const char* directory, const char* fingerprint, int fingerprintSize,
+                               const char* password, int passwordSize)
+{
+    if (!impl_ || password == nullptr || passwordSize <= 0)
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::wstring wide;
+        std::string normalized;
+        if (!convertUtf8PathToWide(directory, wide) || wide.empty() ||
+            !normalizeHkpFingerprint(fingerprint, fingerprintSize, normalized))
+        {
+            return INVALID_ARGUMENT;
+        }
+        const auto path = std::filesystem::path(wide) / (normalized + ".asc");
+        std::vector<unsigned char> binary;
+        const int readStatus = readSavedIdentity(path, binary);
+        if (readStatus != NO_ERROR)
+        {
+            return readStatus;
+        }
+        std::size_t pos = 0;
+        unsigned char tag = 0;
+        std::size_t length = 0;
+        if (!readPacketHeader(binary, pos, tag, length) || tag != PGP_TAG_SECRET_KEY || length > binary.size() - pos)
+        {
+            return INVALID_DATA;
+        }
+        auto next = std::make_unique<Impl>(*impl_);
+        next->ownUserIds.clear();
+        next->ownPhotos.clear();
+        next->ownAdsks.clear();
+        next->ownDirectSignatures.clear();
+        next->ownSubkeys.clear();
+        next->keyExpirationSeconds = 0;
+        next->ownMasterSecretPacketBody.assign(binary.begin() + pos, binary.begin() + pos + length);
+        std::vector<unsigned char> master;
+        const bool curve = length >= 6 && binary[pos + 5] == PGP_ALGO_EDDSA;
+        next->keyAlgorithm = curve ? PGP_KEY_ALGORITHM_ED25519_X25519 : PGP_KEY_ALGORITHM_RSA;
+        const bool prime = length >= 6 && binary[pos + 5] == PGP_ALGO_ECDSA;
+        next->ownPrimeMaster.reset();
+        if (prime)
+        {
+            next->ownPrimeMaster = unlockNativePrimePacket(next->ownMasterSecretPacketBody, password, passwordSize);
+            if (!next->ownPrimeMaster)
+            {
+                return INVALID_DATA;
+            }
+            next->keyAlgorithm = PGP_KEY_ALGORITHM_PRIME_EC;
+            master = next->ownPrimeMaster->publicBody;
+            next->ownMasterPrivateKey = {};
+            next->ownSubkeyPrivateKey = {};
+            SecureZeroMemory(next->ownEd25519PrivateKey, sizeof(next->ownEd25519PrivateKey));
+            SecureZeroMemory(next->ownX25519PrivateKey, sizeof(next->ownX25519PrivateKey));
+        }
+        else if (curve)
+        {
+            if (!unlockNativeCurvePacket(next->ownMasterSecretPacketBody, password, passwordSize, true, master,
+                                          next->ownEd25519PrivateKey, next->ownEd25519PublicKey))
+            {
+                return INVALID_DATA;
+            }
+            next->ownMasterPrivateKey = {};
+            next->ownMasterPublicKey = {};
+            next->ownSubkeyPrivateKey = {};
+            next->ownSubkeyPublicKey = {};
+        }
+        else if (!unlockNativeRsaPacket(next->ownMasterSecretPacketBody, password, passwordSize, master, next->ownMasterPrivateKey))
+        {
+            return INVALID_DATA;
+        }
+        computeFingerprintAndKeyId(master, next->ownMasterFingerprint, next->ownMasterKeyId);
+        if (formatHkpFingerprint(next->ownMasterFingerprint) != normalized)
+        {
+            return INVALID_DATA;
+        }
+        if (!curve && !prime)
+        {
+            next->ownMasterPublicKey = CryptoPP::RSA::PublicKey(next->ownMasterPrivateKey);
+            next->rsaKeyBits = next->ownMasterPrivateKey.GetModulus().BitCount();
+            SecureZeroMemory(next->ownEd25519PrivateKey, sizeof(next->ownEd25519PrivateKey));
+            SecureZeroMemory(next->ownX25519PrivateKey, sizeof(next->ownX25519PrivateKey));
+        }
+        next->keyCreationTime = readIdentityTime(master, 1);
+        pos += length;
+
+        const auto primePublic = prime ? parsePrimeEcPoint(master, PGP_ALGO_ECDSA) : nullptr;
+        std::vector<unsigned char> document;
+        PgpOwnUserId* uid = nullptr;
+        PgpOwnSignedPacket* photo = nullptr;
+        PgpOwnSignedPacket* adsk = nullptr;
+        PgpOwnSubkey* subkey = nullptr;
+        while (pos < binary.size())
+        {
+            const auto start = pos;
+            if (!readPacketHeader(binary, pos, tag, length) || length > binary.size() - pos)
+            {
+                return INVALID_DATA;
+            }
+            const std::vector<unsigned char> body(binary.begin() + pos, binary.begin() + pos + length);
+            pos += length;
+            if (tag != PGP_TAG_SIGNATURE)
+            {
+                adsk = nullptr;
+            }
+            if (tag == PGP_TAG_USER_ID)
+            {
+                subkey = nullptr;
+                photo = nullptr;
+                uid = &next->ownUserIds.emplace_back();
+                uid->uidText.assign(body.begin(), body.end());
+                document = buildUserIdCertificationDocument(master, body);
+            }
+            else if (tag == PGP_TAG_USER_ATTRIBUTE)
+            {
+                uid = nullptr;
+                subkey = nullptr;
+                photo = &next->ownPhotos.emplace_back();
+                photo->body = body;
+                document = buildUserIdCertificationDocument(master, body, 0xD1);
+            }
+            else if (tag == PGP_TAG_PUBLIC_SUBKEY && body.size() >= 6 && body.size() <= 65535 && body[0] == 4)
+            {
+                uid = nullptr;
+                subkey = nullptr;
+                photo = nullptr;
+                adsk = &next->ownAdsks.emplace_back();
+                adsk->body = body;
+                document = buildSubkeyBindingDocument(master, body);
+            }
+            else if (tag == PGP_TAG_SECRET_SUBKEY)
+            {
+                uid = nullptr;
+                photo = nullptr;
+                subkey = &next->ownSubkeys.emplace_back();
+                subkey->secretPacketBody = body;
+                std::vector<unsigned char> subkeyPublic;
+                if (prime)
+                {
+                    subkey->primeKey = unlockNativePrimePacket(body, password, passwordSize);
+                    if (!subkey->primeKey)
+                    {
+                        return INVALID_DATA;
+                    }
+                    subkeyPublic = subkey->primeKey->publicBody;
+                }
+                else if (curve)
+                {
+                    subkey->isEd25519Sign = body.size() >= 6 && body[5] == PGP_ALGO_EDDSA;
+                    auto* privateKey = subkey->isEd25519Sign ? subkey->ed25519PrivateKey : subkey->x25519PrivateKey;
+                    auto* publicKey = subkey->isEd25519Sign ? subkey->ed25519PublicKey : subkey->x25519PublicKey;
+                    if (!unlockNativeCurvePacket(body, password, passwordSize, subkey->isEd25519Sign, subkeyPublic,
+                                                  privateKey, publicKey))
+                    {
+                        return INVALID_DATA;
+                    }
+                }
+                else if (!unlockNativeRsaPacket(body, password, passwordSize, subkeyPublic, subkey->rsaPrivateKey))
+                {
+                    return INVALID_DATA;
+                }
+                else
+                {
+                    subkey->rsaPublicKey = CryptoPP::RSA::PublicKey(subkey->rsaPrivateKey);
+                }
+                computeFingerprintAndKeyId(subkeyPublic, subkey->fingerprint, subkey->keyId);
+                subkey->creationTime = readIdentityTime(subkeyPublic, 1);
+                document = buildSubkeyBindingDocument(master, subkeyPublic);
+            }
+            else if (tag == PGP_TAG_SIGNATURE && !uid && !subkey && !photo && body.size() >= 2 &&
+                     body[0] == 4 && body[1] == 0x1F)
+            {
+                const std::vector<unsigned char> signature(binary.begin() + start, binary.begin() + pos);
+                const auto signedKey = buildKeyHashPrefix(master);
+                bool valid = false;
+                const bool checked = prime
+                    ? verifyEcdsaDocument(*primePublic, signedKey, signature, &valid)
+                    : curve
+                    ? verifyEd25519SignaturePacket(next->ownEd25519PublicKey, signedKey, signature, &valid)
+                    : verifySignaturePacket(next->ownMasterPublicKey, signedKey, signature, &valid);
+                if (!checked || !valid)
+                {
+                    return INVALID_DATA;
+                }
+                next->ownDirectSignatures.push_back(signature);
+            }
+            else if (tag == PGP_TAG_SIGNATURE && (uid || subkey || photo || adsk))
+            {
+                const std::vector<unsigned char> signature(binary.begin() + start, binary.begin() + pos);
+                bool valid = false, hasFlags = false, hasExpiration = false;
+                unsigned char type = 0, flags = 0;
+                std::uint32_t expiration = 0;
+                bool isAdsk = false;
+                const bool verified = prime
+                    ? verifyEcdsaDocument(*primePublic, document, signature, &valid)
+                    : curve
+                    ? verifyEd25519SignaturePacket(next->ownEd25519PublicKey, document, signature, &valid)
+                    : verifySignaturePacket(next->ownMasterPublicKey, document, signature, &valid);
+                if (!verified || !valid ||
+                    !scanSignatureHashedSubpackets(body, type, hasFlags, flags, hasExpiration, expiration, &isAdsk))
+                {
+                    return INVALID_DATA;
+                }
+                if (uid && type == 0x13)
+                {
+                    uid->certSigPacket = signature;
+                    readUidFlags(body, *uid);
+                    if (hasExpiration)
+                    {
+                        next->keyExpirationSeconds = expiration;
+                    }
+                }
+                else if (uid && type == 0x30)
+                {
+                    uid->isRevoked = true;
+                    uid->revocationSigPacket = signature;
+                }
+                else if (photo && type == 0x13 && photo->certification.empty())
+                {
+                    photo->certification = signature;
+                }
+                else if (adsk && type == 0x18 && isAdsk && adsk->certification.empty())
+                {
+                    adsk->certification = signature;
+                }
+                else if (subkey && type == 0x18)
+                {
+                    subkey->bindingSigPacket = signature;
+                    subkey->keyFlags = flags;
+                    subkey->expirationSeconds = expiration;
+                }
+                else if (subkey && type == 0x28)
+                {
+                    subkey->isRevoked = true;
+                    subkey->revocationSigPacket = signature;
+                }
+                else
+                {
+                    return INVALID_DATA;
+                }
+            }
+            else
+            {
+                return INVALID_DATA;
+            }
+        }
+        if (next->ownUserIds.empty() || next->ownSubkeys.empty() ||
+            std::any_of(next->ownAdsks.begin(), next->ownAdsks.end(), [](const auto& entry) { return entry.certification.empty(); }) ||
+            std::any_of(next->ownPhotos.begin(), next->ownPhotos.end(), [](const auto& entry) { return entry.certification.empty(); }) ||
+            std::any_of(next->ownUserIds.begin(), next->ownUserIds.end(), [](const auto& entry) { return entry.certSigPacket.empty(); }) ||
+            std::any_of(next->ownSubkeys.begin(), next->ownSubkeys.end(), [](const auto& entry) { return entry.bindingSigPacket.empty(); }))
+        {
+            return INVALID_DATA;
+        }
+        if (std::none_of(next->ownUserIds.begin(), next->ownUserIds.end(), [](const auto& entry) { return entry.isPrimary; }))
+        {
+            next->ownUserIds.front().isPrimary = true;
+        }
+        const auto first = std::find_if(next->ownSubkeys.begin(), next->ownSubkeys.end(),
+                                        [](const auto& entry) { return !entry.isEd25519Sign; });
+        if (first == next->ownSubkeys.end())
+        {
+            return INVALID_DATA;
+        }
+        if (curve)
+        {
+            std::memcpy(next->ownX25519PrivateKey, first->x25519PrivateKey, sizeof(first->x25519PrivateKey));
+            std::memcpy(next->ownX25519PublicKey, first->x25519PublicKey, sizeof(first->x25519PublicKey));
+        }
+        else
+        {
+            next->ownSubkeyPrivateKey = first->rsaPrivateKey;
+            next->ownSubkeyPublicKey = first->rsaPublicKey;
+        }
+        std::memcpy(next->ownSubkeyKeyId, first->keyId, sizeof(first->keyId));
+        std::memcpy(next->ownSubkeyFingerprint, first->fingerprint, sizeof(first->fingerprint));
+        CryptoPP::SHA256().CalculateDigest(next->passwordCheckHash, reinterpret_cast<const unsigned char*>(password), passwordSize);
+        next->ownKeyGenerated = true;
+        impl_.swap(next);
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngine::SetS2kCount(const unsigned int byteCount)
+{
+    if (!impl_ || byteCount < decodeS2kCount(0) || byteCount > decodeS2kCount(255))
+    {
+        return INVALID_ARGUMENT;
+    }
+    unsigned char coded = 0;
+    while (decodeS2kCount(coded) < byteCount)
+    {
+        ++coded;
+    }
+    impl_->s2k.countCoded = coded;
+    return NO_ERROR;
+}
+
+unsigned int CPgpEngine::GetS2kCount(void) const
+{
+    return decodeS2kCount(impl_ ? impl_->s2k.countCoded : PgpS2kParameters{}.countCoded);
+}
+
+int CPgpEngine::SetS2kHash(const PgpS2kHashAlgorithm algorithm)
+{
+    if (!impl_ || (algorithm != PGP_S2K_HASH_SHA224 && algorithm != PGP_S2K_HASH_SHA256 &&
+                   algorithm != PGP_S2K_HASH_SHA384 && algorithm != PGP_S2K_HASH_SHA512))
+    {
+        return INVALID_ARGUMENT;
+    }
+    impl_->s2k.hash = algorithm;
+    return NO_ERROR;
+}
+
+PgpS2kHashAlgorithm CPgpEngine::GetS2kHash(void) const
+{
+    return impl_ ? impl_->s2k.hash : PgpS2kParameters{}.hash;
+}
+
+int CPgpEngine::SetS2kCipher(const PgpSymmetricAlgorithm algorithm)
+{
+    if (!impl_ || (algorithm != PGP_SYMMETRIC_AES128 && algorithm != PGP_SYMMETRIC_AES192 &&
+                   algorithm != PGP_SYMMETRIC_AES256))
+    {
+        return INVALID_ARGUMENT;
+    }
+    impl_->s2k.cipher = algorithm;
+    return NO_ERROR;
+}
+
+PgpSymmetricAlgorithm CPgpEngine::GetS2kCipher(void) const
+{
+    return impl_ ? impl_->s2k.cipher : PgpS2kParameters{}.cipher;
+}
+
 int CPgpEngine::SetSymmetricCipherPreference(const PgpSymmetricAlgorithm algorithm)
 {
     try
     {
-        if (!impl_ || (algorithm != PGP_SYMMETRIC_AES128 && algorithm != PGP_SYMMETRIC_AES192 && algorithm != PGP_SYMMETRIC_AES256))
+        if (!impl_ || algorithm < PGP_SYMMETRIC_BLOWFISH || algorithm > PGP_SYMMETRIC_CAMELLIA256 ||
+            pgpSymmetricSessionKeyLength(static_cast<unsigned char>(algorithm)) == 0)
         {
             return INVALID_ARGUMENT;
         }
@@ -7819,7 +10774,7 @@ int CPgpEngine::EncryptBuffer(const unsigned char* inputBuffer, const int inputB
 {
     try
     {
-        if (!impl_ || !impl_->peerKeyImported || outputBufferSize == nullptr || inputBufferSize < 0 || (inputBufferSize > 0 && inputBuffer == nullptr))
+        if (!impl_ || !impl_->peerKeyImported || !impl_->peerCanEncrypt || outputBufferSize == nullptr || inputBufferSize < 0 || (inputBufferSize > 0 && inputBuffer == nullptr))
         {
             return INVALID_ARGUMENT;
         }
@@ -7828,6 +10783,7 @@ int CPgpEngine::EncryptBuffer(const unsigned char* inputBuffer, const int inputB
         {
             PgpEncryptionRecipient primary;
             primary.algorithm = impl_->peerSubkeyAlgorithm;
+            primary.ecdhKey = impl_->peerPrimeEcdhKey;
             if (impl_->peerSubkeyAlgorithm == PGP_KEY_ALGORITHM_RSA)
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
@@ -7841,6 +10797,7 @@ int CPgpEngine::EncryptBuffer(const unsigned char* inputBuffer, const int inputB
             }
             recipients.push_back(primary);
         }
+        recipients.insert(recipients.end(), impl_->peerAdsks.begin(), impl_->peerAdsks.end());
         for (std::size_t i = 0; i < impl_->additionalRecipients.size(); ++i)
         {
             recipients.push_back(impl_->additionalRecipients[i]);
@@ -7883,7 +10840,7 @@ int CPgpEngine::EncryptStringArmored(const char* inputString, const int inputStr
 {
     try
     {
-        if (!impl_ || !impl_->peerKeyImported || outputBufferSize == nullptr || inputStringSize < 0 || (inputStringSize > 0 && inputString == nullptr))
+        if (!impl_ || !impl_->peerKeyImported || !impl_->peerCanEncrypt || outputBufferSize == nullptr || inputStringSize < 0 || (inputStringSize > 0 && inputString == nullptr))
         {
             return INVALID_ARGUMENT;
         }
@@ -7892,6 +10849,7 @@ int CPgpEngine::EncryptStringArmored(const char* inputString, const int inputStr
         {
             PgpEncryptionRecipient primary;
             primary.algorithm = impl_->peerSubkeyAlgorithm;
+            primary.ecdhKey = impl_->peerPrimeEcdhKey;
             if (impl_->peerSubkeyAlgorithm == PGP_KEY_ALGORITHM_RSA)
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
@@ -7905,6 +10863,7 @@ int CPgpEngine::EncryptStringArmored(const char* inputString, const int inputStr
             }
             recipients.push_back(primary);
         }
+        recipients.insert(recipients.end(), impl_->peerAdsks.begin(), impl_->peerAdsks.end());
         for (std::size_t i = 0; i < impl_->additionalRecipients.size(); ++i)
         {
             recipients.push_back(impl_->additionalRecipients[i]);
@@ -7947,7 +10906,7 @@ int CPgpEngine::EncryptAndSignBuffer(const char* password, const int passwordSiz
 {
     try
     {
-        if (!impl_ || !impl_->ownKeyGenerated || !impl_->peerKeyImported || password == nullptr || passwordSize <= 0 ||
+        if (!impl_ || !impl_->ownKeyGenerated || !impl_->peerKeyImported || !impl_->peerCanEncrypt || password == nullptr || passwordSize <= 0 ||
             outputBufferSize == nullptr || inputBufferSize < 0 || (inputBufferSize > 0 && inputBuffer == nullptr))
         {
             return INVALID_ARGUMENT;
@@ -7961,6 +10920,7 @@ int CPgpEngine::EncryptAndSignBuffer(const char* password, const int passwordSiz
         {
             PgpEncryptionRecipient primary;
             primary.algorithm = impl_->peerSubkeyAlgorithm;
+            primary.ecdhKey = impl_->peerPrimeEcdhKey;
             if (impl_->peerSubkeyAlgorithm == PGP_KEY_ALGORITHM_RSA)
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
@@ -7974,6 +10934,7 @@ int CPgpEngine::EncryptAndSignBuffer(const char* password, const int passwordSiz
             }
             recipients.push_back(primary);
         }
+        recipients.insert(recipients.end(), impl_->peerAdsks.begin(), impl_->peerAdsks.end());
         for (std::size_t i = 0; i < impl_->additionalRecipients.size(); ++i)
         {
             recipients.push_back(impl_->additionalRecipients[i]);
@@ -7986,8 +10947,9 @@ int CPgpEngine::EncryptAndSignBuffer(const char* password, const int passwordSiz
                                         signingRsaKey, signingEd25519Key, signingKeyId);
 
         std::vector<unsigned char> message;
+        const auto* primeSigner = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), signingKeyId);
         if (!buildEncryptedSignedMessageMultiRecipient( recipients, impl_->keyAlgorithm, signingRsaKey, signingEd25519Key,
-                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBuffer, static_cast<std::size_t>(inputBufferSize), message))
+                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBuffer, static_cast<std::size_t>(inputBufferSize), message, primeSigner))
         {
             return UNEXPECTED_ERROR;
         }
@@ -8014,7 +10976,7 @@ int CPgpEngine::EncryptAndSignStringArmored(const char* password, const int pass
 {
     try
     {
-        if (!impl_ || !impl_->ownKeyGenerated || !impl_->peerKeyImported || password == nullptr || passwordSize <= 0 ||
+        if (!impl_ || !impl_->ownKeyGenerated || !impl_->peerKeyImported || !impl_->peerCanEncrypt || password == nullptr || passwordSize <= 0 ||
             outputBufferSize == nullptr || inputStringSize < 0 || (inputStringSize > 0 && inputString == nullptr))
         {
             return INVALID_ARGUMENT;
@@ -8028,6 +10990,7 @@ int CPgpEngine::EncryptAndSignStringArmored(const char* password, const int pass
         {
             PgpEncryptionRecipient primary;
             primary.algorithm = impl_->peerSubkeyAlgorithm;
+            primary.ecdhKey = impl_->peerPrimeEcdhKey;
             if (impl_->peerSubkeyAlgorithm == PGP_KEY_ALGORITHM_RSA)
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
@@ -8041,6 +11004,7 @@ int CPgpEngine::EncryptAndSignStringArmored(const char* password, const int pass
             }
             recipients.push_back(primary);
         }
+        recipients.insert(recipients.end(), impl_->peerAdsks.begin(), impl_->peerAdsks.end());
         for (std::size_t i = 0; i < impl_->additionalRecipients.size(); ++i)
         {
             recipients.push_back(impl_->additionalRecipients[i]);
@@ -8054,8 +11018,9 @@ int CPgpEngine::EncryptAndSignStringArmored(const char* password, const int pass
 
         const unsigned char* inputBytes = reinterpret_cast<const unsigned char*>(inputString);
         std::vector<unsigned char> message;
+        const auto* primeSigner = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), signingKeyId);
         if (!buildEncryptedSignedMessageMultiRecipient( recipients, impl_->keyAlgorithm, signingRsaKey, signingEd25519Key,
-                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBytes, static_cast<std::size_t>(inputStringSize), message))
+                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBytes, static_cast<std::size_t>(inputStringSize), message, primeSigner))
         {
             return UNEXPECTED_ERROR;
         }
@@ -8195,9 +11160,11 @@ int CPgpEngine::DecryptAndVerifyBuffer(const char* password, const int passwordS
                                            verifyAlgorithm, verifyRsaKey, verifyEd25519Key);
 
         bool verified = false;
-        const bool technicalOk = (verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            verifySignaturePacket(verifyRsaKey, plaintext, sigPacketBytes, &verified) :
-            verifyEd25519SignaturePacket(verifyEd25519Key, plaintext, sigPacketBytes, &verified);
+        const auto* ecdsa = selectPeerEcdsaKey(sigPacketBytes, impl_->peerSubkeys, impl_->peerEcdsaKey.get());
+        const bool technicalOk = ecdsa ? verifyEcdsaDocument(*ecdsa, plaintext, sigPacketBytes, &verified) :
+            ((verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+                verifySignaturePacket(verifyRsaKey, plaintext, sigPacketBytes, &verified) :
+                verifyEd25519SignaturePacket(verifyEd25519Key, plaintext, sigPacketBytes, &verified));
         if (!technicalOk)
         {
             return INVALID_DATA;
@@ -8259,9 +11226,11 @@ int CPgpEngine::DecryptAndVerifyStringArmored(const char* password, const int pa
                                            verifyAlgorithm, verifyRsaKey, verifyEd25519Key);
 
         bool verified = false;
-        const bool technicalOk = (verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            verifySignaturePacket(verifyRsaKey, plaintext, sigPacketBytes, &verified) :
-            verifyEd25519SignaturePacket(verifyEd25519Key, plaintext, sigPacketBytes, &verified);
+        const auto* ecdsa = selectPeerEcdsaKey(sigPacketBytes, impl_->peerSubkeys, impl_->peerEcdsaKey.get());
+        const bool technicalOk = ecdsa ? verifyEcdsaDocument(*ecdsa, plaintext, sigPacketBytes, &verified) :
+            ((verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+                verifySignaturePacket(verifyRsaKey, plaintext, sigPacketBytes, &verified) :
+                verifyEd25519SignaturePacket(verifyEd25519Key, plaintext, sigPacketBytes, &verified));
         if (!technicalOk)
         {
             return INVALID_DATA;
@@ -8289,6 +11258,18 @@ int CPgpEngine::DecryptAndVerifyStringArmored(const char* password, const int pa
 
 int CPgpEngine::SignBuffer(const char* password, const int passwordSize, const unsigned char* inputBuffer, const int inputBufferSize, const int outputBufferCapacity, unsigned char* outputBuffer, int* outputBufferSize)
 {
+    return signDetachedBuffer(password, passwordSize, inputBuffer, inputBufferSize, outputBufferCapacity, outputBuffer, outputBufferSize, false);
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::SignBufferV3(const char* password, int passwordSize, const unsigned char* inputBuffer, int inputBufferSize, int capacity, unsigned char* output, int* outputSize)
+{
+    return signDetachedBuffer(password, passwordSize, inputBuffer, inputBufferSize, capacity, output, outputSize, true);
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::signDetachedBuffer(const char* password, const int passwordSize, const unsigned char* inputBuffer, const int inputBufferSize, const int outputBufferCapacity, unsigned char* outputBuffer, int* outputBufferSize, bool legacyV3)
+{
     try
     {
         if (!impl_ || !impl_->ownKeyGenerated || password == nullptr || passwordSize <= 0 || inputBufferSize < 0 || (inputBufferSize > 0 && inputBuffer == nullptr) || outputBufferSize == nullptr)
@@ -8300,17 +11281,40 @@ int CPgpEngine::SignBuffer(const char* password, const int passwordSize, const u
             return INVALID_ARGUMENT;
         }
 
-        const std::vector<unsigned char> documentData(inputBuffer, inputBuffer + inputBufferSize);
+        if (legacyV3 && impl_->keyAlgorithm != PGP_KEY_ALGORITHM_RSA)
+        {
+            return NOT_IMPLEMENTED;
+        }
+        std::vector<unsigned char> documentData;
+        if (inputBufferSize > 0)
+        {
+            documentData.assign(inputBuffer, inputBuffer + inputBufferSize);
+        }
 
         CryptoPP::RSA::PrivateKey signingRsaKey;
         unsigned char signingEd25519Key[32];
         unsigned char signingKeyId[8];
         selectActiveSigningKeyMaterial(impl_->ownSubkeys, impl_->ownMasterPrivateKey, impl_->ownEd25519PrivateKey, impl_->ownMasterKeyId,
                                         signingRsaKey, signingEd25519Key, signingKeyId);
+        const auto* primeSigner = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), signingKeyId);
 
-        const std::vector<unsigned char> sigPacket = (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            buildSignaturePacket(signingRsaKey, 0x00, documentData, std::vector<unsigned char>(), signingKeyId) :
-            buildEd25519SignaturePacket(signingEd25519Key, 0x00, documentData, std::vector<unsigned char>(), signingKeyId);
+        std::vector<unsigned char> sigPacket;
+        if (primeSigner)
+        {
+            sigPacket = buildPrimeSignature(*primeSigner, 0x00, documentData, {}, signingKeyId);
+        }
+        else if (legacyV3)
+        {
+            sigPacket = buildV3RsaSignature(signingRsaKey, documentData, signingKeyId);
+        }
+        else if (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA)
+        {
+            sigPacket = buildSignaturePacket(signingRsaKey, 0x00, documentData, {}, signingKeyId);
+        }
+        else
+        {
+            sigPacket = buildEd25519SignaturePacket(signingEd25519Key, 0x00, documentData, {}, signingKeyId);
+        }
         if (sigPacket.empty())
         {
             return UNEXPECTED_ERROR;
@@ -8351,9 +11355,11 @@ int CPgpEngine::VerifyBuffer(const unsigned char* inputBuffer, const int inputBu
                                            verifyAlgorithm, verifyRsaKey, verifyEd25519Key);
 
         bool verified = false;
-        const bool technicalOk = (verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            verifySignaturePacket(verifyRsaKey, documentData, sigPacketBytes, &verified) :
-            verifyEd25519SignaturePacket(verifyEd25519Key, documentData, sigPacketBytes, &verified);
+        const auto* ecdsa = selectPeerEcdsaKey(sigPacketBytes, impl_->peerSubkeys, impl_->peerEcdsaKey.get());
+        const bool technicalOk = ecdsa ? verifyEcdsaDocument(*ecdsa, documentData, sigPacketBytes, &verified) :
+            ((verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+                verifySignaturePacket(verifyRsaKey, documentData, sigPacketBytes, &verified) :
+                verifyEd25519SignaturePacket(verifyEd25519Key, documentData, sigPacketBytes, &verified));
         if (!technicalOk)
         {
             return INVALID_DATA;
@@ -8404,8 +11410,10 @@ int CPgpEngine::ClearSignString(const char* password, const int passwordSize, co
         unsigned char signingKeyId[8];
         selectActiveSigningKeyMaterial(impl_->ownSubkeys, impl_->ownMasterPrivateKey, impl_->ownEd25519PrivateKey, impl_->ownMasterKeyId,
                                         signingRsaKey, signingEd25519Key, signingKeyId);
+        const auto* primeSigner = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), signingKeyId);
 
-        const std::vector<unsigned char> sigPacket = (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+        const std::vector<unsigned char> sigPacket = primeSigner ? buildPrimeSignature(*primeSigner, 0x01, documentData, {}, signingKeyId) :
+            (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
             buildSignaturePacket(signingRsaKey, 0x01, documentData, std::vector<unsigned char>(), signingKeyId) :
             buildEd25519SignaturePacket(signingEd25519Key, 0x01, documentData, std::vector<unsigned char>(), signingKeyId);
         if (sigPacket.empty())
@@ -8413,9 +11421,9 @@ int CPgpEngine::ClearSignString(const char* password, const int passwordSize, co
             return UNEXPECTED_ERROR;
         }
 
-        std::string out = (impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            "-----BEGIN PGP SIGNED MESSAGE-----\r\nHash: SHA256\r\n\r\n" :
-            "-----BEGIN PGP SIGNED MESSAGE-----\r\nHash: SHA512\r\n\r\n";
+        const auto hash = primeSigner ? primeSigner->hash : impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA ? 8 : 10;
+        const char* hashName = hash == 8 ? "SHA256" : hash == 9 ? "SHA384" : "SHA512";
+        std::string out = std::string("-----BEGIN PGP SIGNED MESSAGE-----\r\nHash: ") + hashName + "\r\n\r\n";
         for (std::size_t i = 0; i < lines.size(); ++i)
         {
             if (!lines[i].empty() && lines[i][0] == '-')
@@ -8571,9 +11579,11 @@ int CPgpEngine::VerifyClearSignedString(const char* clearSignedString, const int
                                            verifyAlgorithm, verifyRsaKey, verifyEd25519Key);
 
         bool verified = false;
-        const bool technicalOk = (verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
-            verifySignaturePacket(verifyRsaKey, documentData, sigPacketBytes, &verified) :
-            verifyEd25519SignaturePacket(verifyEd25519Key, documentData, sigPacketBytes, &verified);
+        const auto* ecdsa = selectPeerEcdsaKey(sigPacketBytes, impl_->peerSubkeys, impl_->peerEcdsaKey.get());
+        const bool technicalOk = ecdsa ? verifyEcdsaDocument(*ecdsa, documentData, sigPacketBytes, &verified) :
+            ((verifyAlgorithm == PGP_KEY_ALGORITHM_RSA) ?
+                verifySignaturePacket(verifyRsaKey, documentData, sigPacketBytes, &verified) :
+                verifyEd25519SignaturePacket(verifyEd25519Key, documentData, sigPacketBytes, &verified));
         if (!technicalOk)
         {
             return INVALID_DATA;
@@ -8626,9 +11636,122 @@ int CPgpEngine::ExtractClearSignedText(const char* clearSignedString, const int 
 
 int CPgpEngine::EncryptFile(const char* inputFilePath, const char* outputFilePath, ProgressCallback onProgress, void* progressUserData)
 {
+    return encryptFile(inputFilePath, outputFilePath, true, onProgress, progressUserData);
+}
+
+int CPgpEngine::EncryptFiles(const char* const* inputPaths, const char* const* outputPaths, int fileCount,
+                             int* completedCount, ProgressCallback onProgress, void* progressUserData)
+{
+    if (completedCount == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *completedCount = 0;
+    if (fileCount < 0 || (fileCount > 0 && (inputPaths == nullptr || outputPaths == nullptr)))
+    {
+        return INVALID_ARGUMENT;
+    }
+    for (int index = 0; index < fileCount; ++index)
+    {
+        const int status = encryptFile(inputPaths[index], outputPaths[index], false, onProgress, progressUserData);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        ++*completedCount;
+    }
+    return NO_ERROR;
+}
+
+int CPgpEngine::EncryptFolder(const char* inputDirectory, const char* outputDirectory, bool recursive,
+                              int* completedCount, ProgressCallback onProgress, void* progressUserData)
+{
+    if (completedCount == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *completedCount = 0;
     try
     {
-        if (!impl_ || !impl_->peerKeyImported || inputFilePath == nullptr || outputFilePath == nullptr)
+        namespace fs = std::filesystem;
+        std::wstring wideInput;
+        std::wstring wideOutput;
+        if (!impl_ || !impl_->peerKeyImported ||
+            !convertUtf8PathToWide(inputDirectory, wideInput) || !convertUtf8PathToWide(outputDirectory, wideOutput))
+        {
+            return INVALID_ARGUMENT;
+        }
+        const fs::path source = fs::canonical(wideInput);
+        const fs::path destination = fs::weakly_canonical(fs::absolute(wideOutput));
+        if (!fs::is_directory(source))
+        {
+            return INVALID_ARGUMENT;
+        }
+        for (fs::path ancestor = destination;; ancestor = ancestor.parent_path())
+        {
+            if (fs::exists(ancestor) && fs::equivalent(source, ancestor))
+            {
+                return INVALID_ARGUMENT;
+            }
+            if (ancestor == ancestor.root_path())
+            {
+                break;
+            }
+        }
+
+        std::vector<fs::path> files;
+        for (auto it = fs::recursive_directory_iterator(source); it != fs::recursive_directory_iterator(); ++it)
+        {
+            const DWORD attributes = GetFileAttributesW(it->path().c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
+            {
+                return FILE_IO_ERROR;
+            }
+            if (!recursive || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            {
+                it.disable_recursion_pending();
+            }
+            if (!(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) && it->is_regular_file())
+            {
+                files.push_back(it->path());
+            }
+        }
+        std::sort(files.begin(), files.end());
+        fs::create_directories(destination);
+        for (const auto& file : files)
+        {
+            fs::path output = destination / file.lexically_relative(source);
+            output += L".pgp";
+            fs::create_directories(output.parent_path());
+            const auto inputUtf8 = file.u8string();
+            const auto outputUtf8 = output.u8string();
+            const int status = encryptFile(reinterpret_cast<const char*>(inputUtf8.c_str()),
+                                           reinterpret_cast<const char*>(outputUtf8.c_str()),
+                                           false, onProgress, progressUserData);
+            if (status != NO_ERROR)
+            {
+                return status;
+            }
+            ++*completedCount;
+        }
+        return NO_ERROR;
+    }
+    catch (const std::filesystem::filesystem_error&)
+    {
+        return FILE_IO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngine::encryptFile(const char* inputFilePath, const char* outputFilePath, bool overwrite,
+                           ProgressCallback onProgress, void* progressUserData)
+{
+    try
+    {
+        if (!impl_ || !impl_->peerKeyImported || !impl_->peerCanEncrypt || inputFilePath == nullptr || outputFilePath == nullptr)
         {
             return INVALID_ARGUMENT;
         }
@@ -8636,6 +11759,7 @@ int CPgpEngine::EncryptFile(const char* inputFilePath, const char* outputFilePat
         {
             PgpEncryptionRecipient primary;
             primary.algorithm = impl_->peerSubkeyAlgorithm;
+            primary.ecdhKey = impl_->peerPrimeEcdhKey;
             if (primary.algorithm == PGP_KEY_ALGORITHM_RSA)
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
@@ -8649,6 +11773,7 @@ int CPgpEngine::EncryptFile(const char* inputFilePath, const char* outputFilePat
             }
             recipients.push_back(primary);
         }
+        recipients.insert(recipients.end(), impl_->peerAdsks.begin(), impl_->peerAdsks.end());
         for (std::size_t i = 0; i < impl_->additionalRecipients.size(); ++i)
         {
             recipients.push_back(impl_->additionalRecipients[i]);
@@ -8676,7 +11801,8 @@ int CPgpEngine::EncryptFile(const char* inputFilePath, const char* outputFilePat
         }
         const unsigned long long fileSize = static_cast<unsigned long long>(inputFileSize.QuadPart);
 
-        const HANDLE rawOutputHandle = CreateFileW(wideOutputPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const HANDLE rawOutputHandle = CreateFileW(wideOutputPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                                                   overwrite ? CREATE_ALWAYS : CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (rawOutputHandle == INVALID_HANDLE_VALUE)
         {
             return FILE_IO_ERROR;
@@ -8702,7 +11828,7 @@ int CPgpEngine::EncryptFileCompressed(const char* inputFilePath, const char* out
 {
     try
     {
-        if (!impl_ || !impl_->peerKeyImported || inputFilePath == nullptr || outputFilePath == nullptr)
+        if (!impl_ || !impl_->peerKeyImported || !impl_->peerCanEncrypt || inputFilePath == nullptr || outputFilePath == nullptr)
         {
             return INVALID_ARGUMENT;
         }
@@ -8714,6 +11840,7 @@ int CPgpEngine::EncryptFileCompressed(const char* inputFilePath, const char* out
         {
             PgpEncryptionRecipient primary;
             primary.algorithm = impl_->peerSubkeyAlgorithm;
+            primary.ecdhKey = impl_->peerPrimeEcdhKey;
             if (primary.algorithm == PGP_KEY_ALGORITHM_RSA)
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
@@ -8727,6 +11854,7 @@ int CPgpEngine::EncryptFileCompressed(const char* inputFilePath, const char* out
             }
             recipients.push_back(primary);
         }
+        recipients.insert(recipients.end(), impl_->peerAdsks.begin(), impl_->peerAdsks.end());
         for (std::size_t i = 0; i < impl_->additionalRecipients.size(); ++i)
         {
             recipients.push_back(impl_->additionalRecipients[i]);
@@ -8816,7 +11944,32 @@ int CPgpEngine::DecryptFile(const char* password, const int passwordSize, const 
         }
         std::unique_ptr<void, decltype(&CloseHandle)> inputHandle(rawInputHandle, &CloseHandle);
 
-        const DecryptFileHeader header = parseEncryptedFileHeader(rawInputHandle, impl_->keyAlgorithm, impl_->ownSubkeyPrivateKey, impl_->ownX25519PrivateKey, impl_->ownSubkeyFingerprint, impl_->ownSubkeyKeyId);
+        DecryptFileHeader header;
+        if (impl_->ownPrimeMaster)
+        {
+            for (const auto& subkey : impl_->ownSubkeys)
+            {
+                if (subkey.primeKey && subkey.primeKey->ecdh)
+                {
+                    LARGE_INTEGER beginning{};
+                    if (!SetFilePointerEx(rawInputHandle, beginning, nullptr, FILE_BEGIN))
+                    {
+                        return FILE_IO_ERROR;
+                    }
+                    header = parseEncryptedFileHeader(rawInputHandle, impl_->keyAlgorithm, subkey.rsaPrivateKey,
+                        subkey.x25519PrivateKey, subkey.fingerprint, subkey.keyId, subkey.primeKey.get());
+                    if (header.ok)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        else
+        {
+            header = parseEncryptedFileHeader(rawInputHandle, impl_->keyAlgorithm, impl_->ownSubkeyPrivateKey,
+                impl_->ownX25519PrivateKey, impl_->ownSubkeyFingerprint, impl_->ownSubkeyKeyId);
+        }
         if (!header.ok)
         {
             return INVALID_DATA;
@@ -8831,7 +11984,7 @@ int CPgpEngine::DecryptFile(const char* password, const int passwordSize, const 
 
         const int status = decryptSeipBodyStreaming(rawInputHandle, header.leftoverCipher, header.encLength,
                                                      header.seipPartial, header.seipChunkRemaining, header.seipFinalChunk,
-                                                     header.sessionKey.data(), header.sessionKey.size(),
+                                                     header.cipherAlgorithm, header.sessionKey.data(), header.sessionKey.size(),
                                                      rawTempHandle, onProgress, progressUserData);
         tempHandle.reset();
         if (status != NO_ERROR)
@@ -8891,9 +12044,40 @@ int CPgpEngine::SignFile(const char* password, const int passwordSize, const cha
         const unsigned long long fileSize = static_cast<unsigned long long>(inputFileSize.QuadPart);
 
         std::vector<unsigned char> signaturePacket;
-        const int status = impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA
-            ? signFileStreaming(impl_->ownMasterPrivateKey, rawInputHandle, fileSize, impl_->ownMasterKeyId, onProgress, progressUserData, signaturePacket)
-            : signEd25519FileStreaming(impl_->ownEd25519PrivateKey, rawInputHandle, fileSize, impl_->ownMasterKeyId, onProgress, progressUserData, signaturePacket);
+        int status = NO_ERROR;
+        if (impl_->ownPrimeMaster)
+        {
+            unsigned char keyId[8];
+            std::memcpy(keyId, impl_->ownMasterKeyId, sizeof(keyId));
+            const auto* prime = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), keyId);
+            status = signPrimePacket(*prime, 0, {}, keyId, [&](auto& accumulator, auto& digest) -> int
+            {
+                std::vector<unsigned char> buffer(PGP_FILE_CHUNK_SIZE);
+                unsigned long long consumed = 0;
+                while (consumed < fileSize)
+                {
+                    const auto size = static_cast<DWORD>(std::min<unsigned long long>(fileSize - consumed, buffer.size()));
+                    if (!readFileExact(rawInputHandle, buffer.data(), size))
+                    {
+                        return FILE_IO_ERROR;
+                    }
+                    accumulator.Update(buffer.data(), size);
+                    digest.Update(buffer.data(), size);
+                    consumed += size;
+                    if (onProgress && !onProgress(consumed, fileSize, 100.0 * static_cast<double>(consumed) / static_cast<double>(fileSize), progressUserData))
+                    {
+                        return OPERATION_CANCELLED;
+                    }
+                }
+                return NO_ERROR;
+            }, signaturePacket);
+        }
+        else
+        {
+            status = impl_->keyAlgorithm == PGP_KEY_ALGORITHM_RSA
+                ? signFileStreaming(impl_->ownMasterPrivateKey, rawInputHandle, fileSize, impl_->ownMasterKeyId, onProgress, progressUserData, signaturePacket)
+                : signEd25519FileStreaming(impl_->ownEd25519PrivateKey, rawInputHandle, fileSize, impl_->ownMasterKeyId, onProgress, progressUserData, signaturePacket);
+        }
         if (status != NO_ERROR)
         {
             return status;
@@ -8972,6 +12156,29 @@ int CPgpEngine::VerifyFile(const char* inputFilePath, const char* signatureFileP
         }
         const unsigned long long fileSize = static_cast<unsigned long long>(inputFileSize.QuadPart);
 
+        if (const auto* ecdsa = selectPeerEcdsaKey(signaturePacketBytes, impl_->peerSubkeys, impl_->peerEcdsaKey.get()))
+        {
+            return verifyEcdsaPacket(*ecdsa, signaturePacketBytes, [&](CryptoPP::PK_MessageAccumulator& accumulator) -> int
+            {
+                std::vector<unsigned char> buffer(PGP_FILE_CHUNK_SIZE);
+                unsigned long long consumed = 0;
+                while (consumed < fileSize)
+                {
+                    const auto size = static_cast<DWORD>(std::min<unsigned long long>(fileSize - consumed, buffer.size()));
+                    if (!readFileExact(rawInputHandle, buffer.data(), size))
+                    {
+                        return FILE_IO_ERROR;
+                    }
+                    accumulator.Update(buffer.data(), size);
+                    consumed += size;
+                    if (onProgress && !onProgress(consumed, fileSize, 100.0 * static_cast<double>(consumed) / static_cast<double>(fileSize), progressUserData))
+                    {
+                        return OPERATION_CANCELLED;
+                    }
+                }
+                return NO_ERROR;
+            }, isValid);
+        }
         return impl_->peerMasterAlgorithm == PGP_KEY_ALGORITHM_RSA
             ? verifyFileStreaming(impl_->peerMasterPublicKey, rawInputHandle, fileSize, signaturePacketBytes, isValid, onProgress, progressUserData)
             : verifyEd25519FileStreaming(impl_->peerEd25519PublicKey, rawInputHandle, fileSize, signaturePacketBytes, isValid, onProgress, progressUserData);

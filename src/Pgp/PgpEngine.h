@@ -65,7 +65,7 @@ public:
     // flags 0x03) plus one X25519 encryption subkey (same Encrypt flags 0x0C), self-certification
     // signed with Ed25519/SHA-512 instead of RSA/SHA-256 (matching what real GnuPG's own "ed25519"
     // identities use). Either way, bound to userId by a 0x13 positive-certification self-signature.
-    // password protects the exported secret key material (S2K, iterated+salted, SHA-256) -- it is
+    // password protects the exported secret key material (iterated and salted S2K) -- it is
     // NOT the same as any per-message password. Must be called once before
     // ExportPublicKeyArmored/ExportSecretKeyArmored/DecryptBuffer/DecryptStringArmored/
     // SignBuffer/ClearSignString; calling it again rotates to a fresh identity (old exported keys/
@@ -507,9 +507,63 @@ public:
     int ListPackets( const unsigned char* inputBuffer, const int inputBufferSize,
                     const int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const override;
 
+    int EncryptFiles(const char* const* inputPaths, const char* const* outputPaths, int fileCount,
+                     int* completedCount, ProgressCallback onProgress, void* progressUserData) override;
+    int EncryptFolder(const char* inputDirectory, const char* outputDirectory, bool recursive,
+                      int* completedCount, ProgressCallback onProgress, void* progressUserData) override;
+
+    int SetS2kCount(unsigned int byteCount) override;
+    unsigned int GetS2kCount(void) const override;
+    int SetS2kHash(PgpS2kHashAlgorithm algorithm) override;
+    PgpS2kHashAlgorithm GetS2kHash(void) const override;
+    int SetS2kCipher(PgpSymmetricAlgorithm algorithm) override;
+    PgpSymmetricAlgorithm GetS2kCipher(void) const override;
+    int SearchKeys(const char* keyserverUrl, int keyserverUrlSize, const char* query, int querySize,
+                   int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const override;
+    int ReceiveKey(const char* keyserverUrl, int keyserverUrlSize, const char* fingerprint, int fingerprintSize,
+                   bool* found, int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const override;
+    int SendKey(const char* keyserverUrl, int keyserverUrlSize) const override;
+    int RefreshPeerKey(const char* keyserverUrl, int keyserverUrlSize, bool* updated) override;
+    int SaveOwnIdentity(const char* directory) const override;
+    int ListOwnIdentities(const char* directory, int capacity, char* output, int* outputSize) const override;
+    int LoadOwnIdentity(const char* directory, const char* fingerprint, int fingerprintSize,
+                        const char* password, int passwordSize) override;
+    int FindOwnIdentities(const char* directory, const char* query, int querySize, bool byKeyId,
+                          int capacity, char* output, int* outputSize) const override;
+    int GetKeyBlockRevocationReason(const unsigned char* keyBlock, int keyBlockSize, PgpRevocationTarget target,
+                                    int targetIndex, int revocationIndex, bool* found, unsigned char* reasonCode,
+                                    int reasonTextCapacity, char* reasonText, int* reasonTextSize) const override;
+
+    int ImportPeerPublicKeyFromKbx(const char* filePath, const char* fingerprint, int fingerprintSize, bool* found) override;
+
+    int GetKeyBlockJpegPhoto(const unsigned char* keyBlock, int keyBlockSize, int photoIndex,
+                             int capacity, unsigned char* output, int* outputSize) const override;
+
+    int SignBufferV3(const char* password, int passwordSize, const unsigned char* inputBuffer, int inputBufferSize,
+                     int capacity, unsigned char* output, int* outputSize) override;
+
+    int AddPhotoId(const unsigned char* jpeg, int jpegSize, const char* password, int passwordSize) override;
+
+    int AddDesignatedRevoker(const unsigned char* keyBlock, int keyBlockSize, const char* password, int passwordSize) override;
+
+    int GenerateDesignatedRevocation(const unsigned char* keyBlock, int keyBlockSize, const char* password,
+                                     int passwordSize, int capacity, char* output, int* outputSize) override;
+
+    int AddAdditionalDecryptionSubkey(const unsigned char* keyBlock, int keyBlockSize, const char* fingerprint,
+                                      int fingerprintSize, const char* password, int passwordSize) override;
+
+    int GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize, const char* password,
+                                int passwordSize, unsigned int expirationSeconds) override;
+
 protected:
 
 private:
+
+    int signDetachedBuffer(const char* password, int passwordSize, const unsigned char* inputBuffer, int inputBufferSize,
+                           int capacity, unsigned char* output, int* outputSize, bool legacyV3);
+
+    int encryptFile(const char* inputFilePath, const char* outputFilePath, bool overwrite,
+                    ProgressCallback onProgress, void* progressUserData);
 
     // Multi-UID/multi-subkey own-identity helpers (AddUserId/RevokeUserId/SetPrimaryUserId/
     // AddSubkey/RevokeSubkey/SetKeyExpiration/ChangePassword/Export*Armored/Decrypt* all use these).

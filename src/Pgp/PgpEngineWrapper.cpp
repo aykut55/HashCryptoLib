@@ -12,7 +12,9 @@
 #undef DecryptFile
 #endif
 
+#include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -415,25 +417,67 @@ std::string keyIdFromFingerprint(const std::string& fingerprint)
 }
 // -----------------------------------------------------------------------------
 
-// Counts how many "sec" colon records (primary secret keys, one per DISTINCT IDENTITY) appear when
-// the caller ran --list-secret-keys --with-colons --fingerprint -- used by LoadOwnIdentity to reject
-// an ambiguous homedir (zero or more than one identity) rather than silently picking one. Counting
-// "fpr" records instead would overcount: gpg emits one "fpr" line for the primary key AND one more
-// per subkey (e.g. the encryption subkey every identity here has), so a single identity already
-// produces two "fpr" lines.
-int countSecretIdentitiesInColonOutput(const std::string& colonOutput)
+std::string normalizeV4Fingerprint(const char* fingerprint, int size)
 {
-    int count = 0;
-    std::istringstream lineStream(colonOutput);
-    std::string line;
-    while (std::getline(lineStream, line))
+    if (fingerprint == nullptr || size != 40)
     {
-        if (line.rfind("sec:", 0) == 0)
+        return {};
+    }
+    std::string normalized;
+    normalized.reserve(size);
+    for (int i = 0; i < size; ++i)
+    {
+        const unsigned char ch = fingerprint[i];
+        if (!std::isxdigit(ch))
         {
-            ++count;
+            return {};
+        }
+        normalized += static_cast<char>(std::toupper(ch));
+    }
+    return normalized;
+}
+
+// A primary fingerprint follows each sec record. Fingerprints following ssb records belong to subkeys.
+bool collectSecretFingerprints(const std::string& output, std::vector<std::string>& fingerprints)
+{
+    std::istringstream lines(output);
+    std::string line;
+    bool expectPrimary = false;
+    while (std::getline(lines, line))
+    {
+        if (line.compare(0, 4, "sec:") == 0)
+        {
+            if (expectPrimary)
+            {
+                return false;
+            }
+            expectPrimary = true;
+        }
+        else if (expectPrimary && line.compare(0, 4, "fpr:") == 0)
+        {
+            std::istringstream fields(line);
+            std::string field;
+            for (int index = 0; index < 10; ++index)
+            {
+                if (!std::getline(fields, field, ':'))
+                {
+                    return false;
+                }
+            }
+            auto fingerprint = normalizeV4Fingerprint(field.data(), static_cast<int>(field.size()));
+            if (fingerprint.empty())
+            {
+                return false;
+            }
+            fingerprints.push_back(std::move(fingerprint));
+            expectPrimary = false;
+        }
+        else if (expectPrimary && line.compare(0, 4, "ssb:") == 0)
+        {
+            return false;
         }
     }
-    return count;
+    return !expectPrimary;
 }
 // -----------------------------------------------------------------------------
 
@@ -923,6 +967,7 @@ struct CPgpEngineWrapper::Impl
     bool homeDirReady;
     std::string homeDir;
     bool homeDirIsCallerOwned;
+    PgpTrustModel trustModel = PgpTrustModel::Default;
     std::string cipherPreferenceOverride; // empty = use gpg's own default; otherwise a raw gpg cipher name (e.g. "AES256"), passed through --personal-cipher-preferences verbatim -- gpg validates the name itself.
     int rsaKeyBits;
     int tempFileCounter;
@@ -942,9 +987,12 @@ struct CPgpEngineWrapper::Impl
     std::string makeTempPath(const char* suffix);
     std::vector<std::string> baseArgs(void) const;
 
+    int refreshOwnExportSnapshots(const std::string& passphraseLine, bool requirePublicChange);
+
     int generateKeyPairInternal( const char* userId, const int userIdSize,
                                 const char* password, const int passwordSize,
-                                const unsigned int expirationSeconds, const bool isEcc);
+                                const unsigned int expirationSeconds, const char* curve,
+                                const std::string& revoker = {});
 
     int encryptCommon( const unsigned char* inputBuffer, const int inputBufferSize,
                       const std::vector<std::string>& recipientIds, const bool armor,
@@ -993,7 +1041,7 @@ struct CPgpEngineWrapper::Impl
 
     int revokeKeyCommon( const char* password, const int passwordSize,
                         const unsigned char reasonCode, const char* reasonText, const int reasonTextSize,
-                        std::string& outArmored);
+                        std::string& outArmored, const std::string& designatedTarget = {});
 
     // rawListingTextOut, when non-null, receives gpg's own unparsed --list-packets text verbatim
     // (the same text parseGpgPacketListing above turns into outListing) -- lets a caller get the
@@ -1001,11 +1049,13 @@ struct CPgpEngineWrapper::Impl
     int listPacketsCommon(const unsigned char* inputBuffer, const int inputBufferSize, GpgInspectedListing& outListing, std::string* rawListingTextOut = nullptr);
 
     int setHomeDirInternal(const char* newHomeDir, const int newHomeDirSize);
-    int loadOwnIdentityInternal(void);
+    int listOwnIdentityFingerprints(std::vector<std::string>& fingerprints) const;
+    int loadOwnIdentityInternal(std::string fingerprint = {});
 
     int sendKeyCommon(const std::string& keyserverUrl);
     int receiveKeyCommon(const std::string& keyserverUrl, const std::string& keyId);
     int refreshKeysCommon(const std::string& keyserverUrl);
+    int readOwnerTrust(const std::string& fingerprint, unsigned int& value) const;
 
     // -- Own-identity UID/subkey management (4a: multi-UID/multi-subkey -- gpg --edit-key parity),
     // each a thin single-passphrase "gpg --quick-*" invocation via baseArgs()/runGpgProcess, same
@@ -1090,6 +1140,11 @@ std::vector<std::string> CPgpEngineWrapper::Impl::baseArgs(void) const
     args.push_back(homeDir);
     args.push_back("--batch");
     args.push_back("--yes");
+    if (trustModel != PgpTrustModel::Default)
+    {
+        constexpr const char* models[] = {"", "auto", "pgp", "classic", "tofu", "tofu+pgp", "direct", "always"};
+        args.insert(args.end(), {"--trust-model", models[static_cast<int>(trustModel)]});
+    }
     return args;
 }
 // -----------------------------------------------------------------------------
@@ -1131,73 +1186,64 @@ int CPgpEngineWrapper::Impl::setHomeDirInternal(const char* newHomeDir, const in
 }
 // -----------------------------------------------------------------------------
 
-int CPgpEngineWrapper::Impl::loadOwnIdentityInternal(void)
+int CPgpEngineWrapper::Impl::listOwnIdentityFingerprints(std::vector<std::string>& fingerprints) const
 {
-    try
+    if (!gpgFound)
     {
-        if (!gpgFound)
-        {
-            return NOT_IMPLEMENTED;
-        }
-        if (!homeDirReady)
-        {
-            return UNEXPECTED_ERROR;
-        }
-
-        std::vector<std::string> listArgs = baseArgs();
-        listArgs.push_back("--with-colons");
-        listArgs.push_back("--fingerprint");
-        listArgs.push_back("--list-secret-keys");
-        const GpgProcessResult listResult = runGpgProcess(listArgs, std::string());
-        if (!listResult.started)
-        {
-            return UNEXPECTED_ERROR;
-        }
-
-        // Only a single identity per homedir is supported -- ambiguous (zero or multiple secret
-        // keys) is rejected rather than silently guessing which one the caller meant.
-        if (countSecretIdentitiesInColonOutput(listResult.output) != 1)
-        {
-            return INVALID_DATA;
-        }
-
-        std::string fingerprint;
-        if (!findFirstFingerprintInColonOutput(listResult.output, fingerprint))
-        {
-            return UNEXPECTED_ERROR;
-        }
-        const std::string keyId = keyIdFromFingerprint(fingerprint);
-        if (keyId.size() != 16)
-        {
-            return UNEXPECTED_ERROR;
-        }
-
-        std::vector<std::string> exportPubArgs = baseArgs();
-        exportPubArgs.push_back("--armor");
-        exportPubArgs.push_back("--export");
-        exportPubArgs.push_back(keyId);
-        const GpgProcessResult exportPubResult = runGpgProcess(exportPubArgs, std::string());
-        if (!exportPubResult.started || exportPubResult.exitCode != 0 ||
-            exportPubResult.output.find("-----BEGIN PGP PUBLIC KEY BLOCK-----") == std::string::npos)
-        {
-            return UNEXPECTED_ERROR;
-        }
-
-        // ownSecretKeyArmored is deliberately left empty -- exporting it needs the passphrase, which
-        // LoadOwnIdentity does not take; ExportSecretKeyArmored is simply not usable after a
-        // LoadOwnIdentity (only after a real GenerateKeyPair in this same process), a documented
-        // limitation, not a silent bug.
-        ownKeyGenerated = true;
-        ownKeyId = keyId;
-        ownKeyFingerprint = fingerprint;
-        ownPublicKeyArmored = exportPubResult.output;
-        ownSecretKeyArmored.clear();
-        return NO_ERROR;
+        return NOT_IMPLEMENTED;
     }
-    catch (...)
+    if (!homeDirReady)
     {
         return UNEXPECTED_ERROR;
     }
+    auto args = baseArgs();
+    args.insert(args.end(), {"--with-colons", "--fingerprint", "--list-secret-keys"});
+    const auto result = runGpgProcess(args, {});
+    if (!result.started || result.exitCode != 0)
+    {
+        return UNEXPECTED_ERROR;
+    }
+    return collectSecretFingerprints(result.output, fingerprints) ? NO_ERROR : INVALID_DATA;
+}
+
+int CPgpEngineWrapper::Impl::loadOwnIdentityInternal(std::string fingerprint)
+{
+    std::vector<std::string> fingerprints;
+    const int status = listOwnIdentityFingerprints(fingerprints);
+    if (status != NO_ERROR)
+    {
+        return status;
+    }
+    if (fingerprint.empty())
+    {
+        if (fingerprints.size() != 1)
+        {
+            return INVALID_DATA;
+        }
+        fingerprint = fingerprints.front();
+    }
+    else if (std::find(fingerprints.begin(), fingerprints.end(), fingerprint) == fingerprints.end())
+    {
+        return INVALID_DATA;
+    }
+
+    auto args = baseArgs();
+    args.insert(args.end(), {"--armor", "--export", fingerprint});
+    auto result = runGpgProcess(args, {});
+    if (!result.started || result.exitCode != 0 ||
+        result.output.find("-----BEGIN PGP PUBLIC KEY BLOCK-----") == std::string::npos)
+    {
+        return UNEXPECTED_ERROR;
+    }
+
+    auto keyId = keyIdFromFingerprint(fingerprint);
+    ownKeyId.swap(keyId);
+    ownKeyFingerprint.swap(fingerprint);
+    ownPublicKeyArmored.swap(result.output);
+    ownSecretKeyArmored.clear();
+    keyExpirationSeconds = 0;
+    ownKeyGenerated = true;
+    return NO_ERROR;
 }
 // -----------------------------------------------------------------------------
 
@@ -1222,7 +1268,7 @@ int CPgpEngineWrapper::Impl::sendKeyCommon(const std::string& keyserverUrl)
         args.push_back("--keyserver");
         args.push_back(keyserverUrl);
         args.push_back("--send-keys");
-        args.push_back(ownKeyId);
+        args.push_back(ownKeyFingerprint);
         const GpgProcessResult result = runGpgProcess(args, std::string());
         if (!result.started || result.exitCode != 0)
         {
@@ -1310,7 +1356,7 @@ int CPgpEngineWrapper::Impl::refreshKeysCommon(const std::string& keyserverUrl)
 
 int CPgpEngineWrapper::Impl::generateKeyPairInternal( const char* userId, const int userIdSize,
                                                       const char* password, const int passwordSize,
-                                                      const unsigned int expirationSeconds, const bool isEcc)
+                                                      const unsigned int expirationSeconds, const char* curve, const std::string& revoker)
 {
     try
     {
@@ -1318,7 +1364,7 @@ int CPgpEngineWrapper::Impl::generateKeyPairInternal( const char* userId, const 
         {
             return INVALID_ARGUMENT;
         }
-        if (!isEcc && rsaKeyBits != 1024 && rsaKeyBits != 2048 && rsaKeyBits != 3072 && rsaKeyBits != 4096)
+        if (curve == nullptr && rsaKeyBits != 1024 && rsaKeyBits != 2048 && rsaKeyBits != 3072 && rsaKeyBits != 4096)
         {
             return INVALID_ARGUMENT;
         }
@@ -1331,18 +1377,27 @@ int CPgpEngineWrapper::Impl::generateKeyPairInternal( const char* userId, const 
             return UNEXPECTED_ERROR;
         }
 
+        const std::string userIdText(userId, static_cast<std::size_t>(userIdSize));
+        const std::string passwordStr(password, static_cast<std::size_t>(passwordSize));
+        if (userIdText.find_first_of("\r\n\0", 0, 3) != std::string::npos ||
+            passwordStr.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+        {
+            return INVALID_ARGUMENT;
+        }
         std::string name;
         std::string email;
-        parseUserIdNameEmail(std::string(userId, static_cast<std::size_t>(userIdSize)), name, email);
-        const std::string passwordStr(password, static_cast<std::size_t>(passwordSize));
+        parseUserIdNameEmail(userIdText, name, email);
         const std::string expireSpec = (expirationSeconds == 0) ? std::string("0") : (std::string("seconds=") + std::to_string(expirationSeconds));
 
         std::ostringstream batch;
         batch << "%echo generating key\n";
-        if (isEcc)
+        if (curve != nullptr)
         {
-            batch << "Key-Type: eddsa\nKey-Curve: ed25519\nKey-Usage: sign,cert\n";
-            batch << "Subkey-Type: ecdh\nSubkey-Curve: cv25519\nSubkey-Usage: encrypt\n";
+            const bool ed25519 = std::strcmp(curve, "ed25519") == 0;
+            batch << "Key-Type: " << (ed25519 ? "eddsa" : "ecdsa")
+                  << "\nKey-Curve: " << curve << "\nKey-Usage: sign,cert\n";
+            batch << "Subkey-Type: ecdh\nSubkey-Curve: " << (ed25519 ? "cv25519" : curve)
+                  << "\nSubkey-Usage: encrypt\n";
         }
         else
         {
@@ -1356,23 +1411,28 @@ int CPgpEngineWrapper::Impl::generateKeyPairInternal( const char* userId, const 
         batch << "%commit\n";
 
         std::vector<std::string> genArgs = baseArgs();
-        genArgs.push_back("--gen-key");
-        const GpgProcessResult genResult = runGpgProcess(genArgs, batch.str());
+        if (!revoker.empty())
+        {
+            genArgs.insert(genArgs.end(), {"--add-desig-revoker", revoker});
+        }
+        genArgs.insert(genArgs.end(), {"--status-fd", "1", "--gen-key"});
+        const auto genResult = runGpgProcess(genArgs, batch.str());
         if (!genResult.started || genResult.exitCode != 0)
         {
             return UNEXPECTED_ERROR;
         }
-
-        std::vector<std::string> listArgs = baseArgs();
-        listArgs.push_back("--with-colons");
-        listArgs.push_back("--fingerprint");
-        listArgs.push_back("--list-secret-keys");
-        listArgs.push_back(email);
-        const GpgProcessResult listResult = runGpgProcess(listArgs, std::string());
         std::string fingerprint;
-        if (!listResult.started || !findFirstFingerprintInColonOutput(listResult.output, fingerprint))
+        std::istringstream genLines(genResult.output);
+        std::string line;
+        constexpr char created[] = "[GNUPG:] KEY_CREATED B ";
+        while (std::getline(genLines, line))
         {
-            return UNEXPECTED_ERROR;
+            if (line.compare(0, sizeof(created) - 1, created) == 0 &&
+                line.size() >= sizeof(created) - 1 + 40)
+            {
+                fingerprint = normalizeV4Fingerprint(line.data() + sizeof(created) - 1, 40);
+                break;
+            }
         }
         const std::string keyId = keyIdFromFingerprint(fingerprint);
         if (keyId.size() != 16)
@@ -1454,8 +1514,10 @@ int CPgpEngineWrapper::Impl::encryptCommon( const unsigned char* inputBuffer, co
         }
 
         std::vector<std::string> args = baseArgs();
-        args.push_back("--trust-model");
-        args.push_back("always");
+        if (trustModel == PgpTrustModel::Default)
+        {
+            args.insert(args.end(), {"--trust-model", "always"});
+        }
         // compressionAlgorithm < 0 means "no override" -- the command line is left byte-for-byte
         // identical to what it was before compression selection existed, so gpg's own default
         // (currently ZIP) applies exactly as it always has for every pre-existing caller.
@@ -1545,14 +1607,16 @@ int CPgpEngineWrapper::Impl::encryptAndSignCommon( const unsigned char* inputBuf
         }
 
         std::vector<std::string> args = baseArgs();
-        args.push_back("--trust-model");
-        args.push_back("always");
+        if (trustModel == PgpTrustModel::Default)
+        {
+            args.insert(args.end(), {"--trust-model", "always"});
+        }
         args.push_back("--pinentry-mode");
         args.push_back("loopback");
         args.push_back("--passphrase-fd");
         args.push_back("0");
         args.push_back("--local-user");
-        args.push_back(ownKeyId);
+        args.push_back(ownKeyFingerprint);
         if (!cipherPreferenceOverride.empty())
         {
             args.push_back("--personal-cipher-preferences");
@@ -1900,7 +1964,7 @@ int CPgpEngineWrapper::Impl::signCommon( const char* password, const int passwor
         args.push_back("--passphrase-fd");
         args.push_back("0");
         args.push_back("--local-user");
-        args.push_back(ownKeyId);
+        args.push_back(ownKeyFingerprint);
         args.push_back("--output");
         args.push_back(sigPath);
         args.push_back("--detach-sign");
@@ -2024,7 +2088,7 @@ int CPgpEngineWrapper::Impl::clearSignCommon( const char* password, const int pa
         args.push_back("--passphrase-fd");
         args.push_back("0");
         args.push_back("--local-user");
-        args.push_back(ownKeyId);
+        args.push_back(ownKeyFingerprint);
         args.push_back("--output");
         args.push_back(outPath);
         args.push_back("--clear-sign");
@@ -2193,7 +2257,7 @@ int CPgpEngineWrapper::Impl::importPeerPublicKeyCommon(const unsigned char* keyB
 
 int CPgpEngineWrapper::Impl::revokeKeyCommon( const char* password, const int passwordSize,
                                              const unsigned char reasonCode, const char* reasonText, const int reasonTextSize,
-                                             std::string& outArmored)
+                                             std::string& outArmored, const std::string& designatedTarget)
 {
     try
     {
@@ -2201,7 +2265,8 @@ int CPgpEngineWrapper::Impl::revokeKeyCommon( const char* password, const int pa
         {
             return INVALID_ARGUMENT;
         }
-        if (password == nullptr || passwordSize <= 0)
+        if ((passwordSize == 0 && designatedTarget.empty()) || passwordSize < 0 ||
+            (passwordSize > 0 && password == nullptr))
         {
             return INVALID_ARGUMENT;
         }
@@ -2231,7 +2296,7 @@ int CPgpEngineWrapper::Impl::revokeKeyCommon( const char* password, const int pa
         {
             stdinScript << reasonTextStr << "\n";
         }
-        stdinScript << "\ny\n" << std::string(password, static_cast<std::size_t>(passwordSize)) << "\n";
+        stdinScript << "\ny\n" << std::string(passwordSize == 0 ? "" : password, static_cast<std::size_t>(passwordSize)) << "\n";
 
         // NOT baseArgs() here: "--generate-revocation" drives an interactive command-fd/pinentry
         // script (see the stdinScript built above), and gpg rejects that combination outright
@@ -2250,8 +2315,15 @@ int CPgpEngineWrapper::Impl::revokeKeyCommon( const char* password, const int pa
         args.push_back("0");
         args.push_back("--output");
         args.push_back(outPath);
-        args.push_back("--generate-revocation");
-        args.push_back(ownKeyId);
+        if (designatedTarget.empty())
+        {
+            args.insert(args.end(), {"--generate-revocation", ownKeyFingerprint});
+        }
+        else
+        {
+            args.insert(args.end(), {"--no-tty", "--local-user", ownKeyFingerprint + '!',
+                                     "--generate-designated-revocation", designatedTarget});
+        }
 
         const GpgProcessResult result = runGpgProcess(args, stdinScript.str());
         if (!result.started)
@@ -2467,9 +2539,13 @@ int CPgpEngineWrapper::Impl::addKeyCommon(const char* password, const int passwo
                     {
                         algoSpec = "rsa" + fields[2];
                     }
-                    else // 22 = EdDSA/ed25519, 18 = ECDH/cv25519 -- both this engine's own Ed25519-family primary
+                    else if (pubkeyAlgoId == 22 || pubkeyAlgoId == 27)
                     {
                         algoSpec = (usageSpec.find("encrypt") != std::string::npos) ? "cv25519" : "ed25519";
+                    }
+                    else if (pubkeyAlgoId == 19 && fields.size() > 16)
+                    {
+                        algoSpec = fields[16];
                     }
                 }
                 break;
@@ -2659,67 +2735,72 @@ int CPgpEngineWrapper::Impl::setKeyDisabledCommon(const bool disabled)
 }
 // -----------------------------------------------------------------------------
 
-int CPgpEngineWrapper::Impl::getKeyDisabledCommon(bool* isDisabledOut) const
+constexpr unsigned int ownerTrustMask = 0x0F;
+constexpr unsigned int ownerTrustDisabled = 0x80;
+
+int CPgpEngineWrapper::Impl::readOwnerTrust(const std::string& fingerprint, unsigned int& value) const
 {
-    try
+    value = 0;
+    if (!gpgFound)
     {
-        if (!ownKeyGenerated || isDisabledOut == nullptr)
-        {
-            return INVALID_ARGUMENT;
-        }
-        if (!gpgFound)
-        {
-            return NOT_IMPLEMENTED;
-        }
-        if (!homeDirReady)
-        {
-            return UNEXPECTED_ERROR;
-        }
-
-        // NOT "--with-colons --list-keys" pub: record field 2 -- verified empirically against this
-        // machine's gpg.exe (2.5.21) while building this method that it no longer surfaces the
-        // disabled state there (it always reports the key's plain validity letter, e.g. "u"/"f",
-        // same before and after SetKeyDisabled(true)). The real ground truth is the TRUSTDB's own
-        // ownertrust byte: "gpg --export-ownertrust" emits "FPR:TRUSTVALUE:" lines where
-        // TRUSTVALUE's 0x80 bit is gpg's own TRUST_FLAG_DISABLED -- confirmed directly against
-        // plain "gpg --list-keys" (non-colon), which prints a literal "*** This key has been
-        // disabled" line precisely when this bit is set.
-        std::vector<std::string> args = baseArgs();
-        args.push_back("--export-ownertrust");
-        const GpgProcessResult result = runGpgProcess(args, std::string());
-        if (!result.started)
-        {
-            return UNEXPECTED_ERROR;
-        }
-
-        *isDisabledOut = false;
-        std::istringstream lineStream(result.output);
-        std::string line;
-        while (std::getline(lineStream, line))
-        {
-            if (line.rfind(ownKeyFingerprint, 0) == 0)
-            {
-                std::vector<std::string> fields;
-                std::istringstream fieldStream(line);
-                std::string field;
-                while (std::getline(fieldStream, field, ':'))
-                {
-                    fields.push_back(field);
-                }
-                if (fields.size() > 1)
-                {
-                    const int trustValue = std::atoi(fields[1].c_str());
-                    *isDisabledOut = ((trustValue & 0x80) != 0);
-                }
-                break;
-            }
-        }
-        return NO_ERROR;
+        return NOT_IMPLEMENTED;
     }
-    catch (...)
+    if (!homeDirReady)
     {
         return UNEXPECTED_ERROR;
     }
+
+    auto args = baseArgs();
+    args.push_back("--export-ownertrust");
+    auto result = runGpgProcess(args, {});
+    if (result.started && result.exitCode != 0)
+    {
+        // Listing keys initializes the trust database in a fresh home directory.
+        args.back() = "--list-keys";
+        const auto initialized = runGpgProcess(args, {});
+        if (initialized.started && initialized.exitCode == 0)
+        {
+            args.back() = "--export-ownertrust";
+            result = runGpgProcess(args, {});
+        }
+    }
+    if (!result.started || result.exitCode != 0)
+    {
+        return UNEXPECTED_ERROR;
+    }
+
+    const std::string prefix = fingerprint + ':';
+    std::istringstream lines(result.output);
+    std::string line;
+    while (std::getline(lines, line))
+    {
+        if (line.compare(0, prefix.size(), prefix) == 0)
+        {
+            const auto end = line.find(':', prefix.size());
+            if (end == std::string::npos)
+            {
+                return INVALID_DATA;
+            }
+            const auto parsed = std::from_chars(line.data() + prefix.size(), line.data() + end, value);
+            return parsed.ec == std::errc{} && parsed.ptr == line.data() + end ? NO_ERROR : INVALID_DATA;
+        }
+    }
+    return NO_ERROR;
+}
+
+int CPgpEngineWrapper::Impl::getKeyDisabledCommon(bool* isDisabledOut) const
+{
+    if (!ownKeyGenerated || isDisabledOut == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    unsigned int value = 0;
+    const int status = readOwnerTrust(ownKeyFingerprint, value);
+    if (status == NO_ERROR)
+    {
+        *isDisabledOut = (value & ownerTrustDisabled) != 0;
+    }
+    return status;
 }
 // -----------------------------------------------------------------------------
 
@@ -2887,6 +2968,60 @@ int CPgpEngineWrapper::LoadOwnIdentity(void)
 }
 // -----------------------------------------------------------------------------
 
+int CPgpEngineWrapper::LoadOwnIdentity(const char* fingerprint, int fingerprintSize)
+{
+    try
+    {
+        auto normalized = normalizeV4Fingerprint(fingerprint, fingerprintSize);
+        if (!impl_ || normalized.empty())
+        {
+            return INVALID_ARGUMENT;
+        }
+        return impl_->loadOwnIdentityInternal(std::move(normalized));
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngineWrapper::ListOwnIdentities(int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const
+{
+    if (outputBufferSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputBufferSize = 0;
+    if (!impl_ || outputBufferCapacity < 0)
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        std::vector<std::string> fingerprints;
+        const int status = impl_->listOwnIdentityFingerprints(fingerprints);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        std::string records;
+        for (const auto& fingerprint : fingerprints)
+        {
+            records += fingerprint;
+            records += '\n';
+        }
+        if (records.size() > INT_MAX)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        return writeWrapperInspectionRecords(records, outputBufferCapacity, outputBuffer, outputBufferSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
 int CPgpEngineWrapper::SetCipherPreference(const char* cipherName, const int cipherNameSize)
 {
     try
@@ -2921,7 +3056,7 @@ int CPgpEngineWrapper::GenerateKeyPair(const char* userId, const int userIdSize,
         {
             return INVALID_ARGUMENT;
         }
-        return impl_->generateKeyPairInternal(userId, userIdSize, password, passwordSize, expirationSeconds, false);
+        return impl_->generateKeyPairInternal(userId, userIdSize, password, passwordSize, expirationSeconds, nullptr);
     }
     catch (...)
     {
@@ -2944,7 +3079,7 @@ int CPgpEngineWrapper::GenerateKeyPairEcc(const char* userId, const int userIdSi
         {
             return INVALID_ARGUMENT;
         }
-        return impl_->generateKeyPairInternal(userId, userIdSize, password, passwordSize, expirationSeconds, true);
+        return impl_->generateKeyPairInternal(userId, userIdSize, password, passwordSize, expirationSeconds, "ed25519");
     }
     catch (...)
     {
@@ -4382,8 +4517,10 @@ int CPgpEngineWrapper::EncryptFile(const char* inputFilePath, const char* output
         }
 
         std::vector<std::string> args = impl_->baseArgs();
-        args.push_back("--trust-model");
-        args.push_back("always");
+        if (impl_->trustModel == PgpTrustModel::Default)
+        {
+            args.insert(args.end(), {"--trust-model", "always"});
+        }
         args.push_back("-r");
         args.push_back(impl_->peerKeyIds.back());
         args.push_back("--output");
@@ -4510,7 +4647,7 @@ int CPgpEngineWrapper::SignFile( const char* password, const int passwordSize,
         args.push_back("--passphrase-fd");
         args.push_back("0");
         args.push_back("--local-user");
-        args.push_back(impl_->ownKeyId);
+        args.push_back(impl_->ownKeyFingerprint);
         args.push_back("--output");
         args.push_back(signatureFilePath);
         args.push_back("--detach-sign");
@@ -4824,6 +4961,593 @@ int CPgpEngineWrapper::GetPacketListing(const unsigned char* inputBuffer, const 
             return status;
         }
         return writeWrapperInspectionRecords(rawText, outputBufferCapacity, outputBuffer, outputBufferSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::SearchKeys(const char* keyserverUrl, int keyserverUrlSize, const char* query, int querySize,
+                                  int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const
+{
+    if (outputBufferSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputBufferSize = 0;
+    if (!impl_ || keyserverUrl == nullptr || keyserverUrlSize <= 0 || query == nullptr || querySize <= 0 ||
+        outputBufferCapacity < 0 || std::memchr(keyserverUrl, '\0', keyserverUrlSize) != nullptr ||
+        std::memchr(query, '\0', querySize) != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    if (!impl_->gpgFound)
+    {
+        return NOT_IMPLEMENTED;
+    }
+    if (!impl_->homeDirReady)
+    {
+        return UNEXPECTED_ERROR;
+    }
+    try
+    {
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--no-tty", "--with-colons", "--keyserver",
+                                std::string(keyserverUrl, keyserverUrlSize), "--search-keys", "--",
+                                std::string(query, querySize)});
+        const auto result = runGpgProcess(args, std::string());
+        if (!result.started || result.exitCode != 0)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        // The process helper captures diagnostics on the same pipe as the result records.
+        std::istringstream lines(result.output);
+        std::string line;
+        std::string records;
+        while (std::getline(lines, line))
+        {
+            if (!line.empty() && line.back() == '\r')
+            {
+                line.pop_back();
+            }
+            if (line.compare(0, 5, "info:") == 0 || line.compare(0, 4, "pub:") == 0 || line.compare(0, 4, "uid:") == 0)
+            {
+                records += line;
+                records += '\n';
+            }
+        }
+        if (records.compare(0, 5, "info:") != 0 || records.size() > INT_MAX)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        return writeWrapperInspectionRecords(records, outputBufferCapacity, outputBuffer, outputBufferSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::GetOwnerTrust(const char* fingerprint, int fingerprintSize, PgpOwnerTrust* trust) const
+{
+    if (!impl_ || trust == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *trust = PGP_OWNERTRUST_UNKNOWN;
+    try
+    {
+        const auto normalized = normalizeV4Fingerprint(fingerprint, fingerprintSize);
+        if (normalized.empty())
+        {
+            return INVALID_ARGUMENT;
+        }
+        unsigned int value = 0;
+        const int status = impl_->readOwnerTrust(normalized, value);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        const auto level = value & ownerTrustMask;
+        if (level > PGP_OWNERTRUST_ULTIMATE)
+        {
+            return INVALID_DATA;
+        }
+        *trust = static_cast<PgpOwnerTrust>(level);
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+int CPgpEngineWrapper::SetOwnerTrust(const char* fingerprint, int fingerprintSize, PgpOwnerTrust trust)
+{
+    if (!impl_ || trust < PGP_OWNERTRUST_UNDEFINED || trust > PGP_OWNERTRUST_ULTIMATE)
+    {
+        return INVALID_ARGUMENT;
+    }
+    try
+    {
+        const auto normalized = normalizeV4Fingerprint(fingerprint, fingerprintSize);
+        if (normalized.empty())
+        {
+            return INVALID_ARGUMENT;
+        }
+        unsigned int oldValue = 0;
+        const int status = impl_->readOwnerTrust(normalized, oldValue);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        const auto value = (oldValue & ~ownerTrustMask) | static_cast<unsigned int>(trust);
+        if (value == oldValue)
+        {
+            return NO_ERROR;
+        }
+        auto args = impl_->baseArgs();
+        args.push_back("--import-ownertrust");
+        const auto result = runGpgProcess(args, normalized + ':' + std::to_string(value) + ":\n");
+        return result.started && result.exitCode == 0 ? NO_ERROR : UNEXPECTED_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::CertifyPublicKey(const char* fingerprint, int fingerprintSize, bool localOnly, const char* password, int passwordSize)
+{
+    try
+    {
+        return runCertificationCommand(localOnly ? "--quick-lsign-key" : "--quick-sign-key",
+                                       fingerprint, fingerprintSize, password, passwordSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::RevokePublicKeyCertification(const char* fingerprint, int fingerprintSize, const char* password, int passwordSize)
+{
+    try
+    {
+        return runCertificationCommand("--quick-revoke-sig", fingerprint, fingerprintSize, password, passwordSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::runCertificationCommand(const char* command, const char* fingerprint, int fingerprintSize, const char* password, int passwordSize)
+{
+    try
+    {
+        const auto target = normalizeV4Fingerprint(fingerprint, fingerprintSize);
+        if (!impl_ || target.empty() || passwordSize < 0 || passwordSize > 4095 ||
+            (passwordSize > 0 && (password == nullptr ||
+             std::memchr(password, '\r', passwordSize) != nullptr ||
+             std::memchr(password, '\n', passwordSize) != nullptr ||
+             std::memchr(password, '\0', passwordSize) != nullptr)))
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (!impl_->gpgFound)
+        {
+            return NOT_IMPLEMENTED;
+        }
+        if (!impl_->homeDirReady || !impl_->ownKeyGenerated)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (target == impl_->ownKeyFingerprint)
+        {
+            return INVALID_ARGUMENT;
+        }
+
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--no-tty", "--pinentry-mode", "loopback", "--passphrase-fd", "0",
+                                 "--local-user", impl_->ownKeyFingerprint, command, target});
+        if (std::strcmp(command, "--quick-revoke-sig") == 0)
+        {
+            args.push_back(impl_->ownKeyFingerprint);
+        }
+        std::string stdinData(passwordSize == 0 ? "" : password, static_cast<std::size_t>(passwordSize));
+        stdinData.push_back('\n');
+        const auto result = runGpgProcess(args, stdinData);
+        return result.started && result.exitCode == 0 ? NO_ERROR : UNEXPECTED_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::SetTrustModel(PgpTrustModel model)
+{
+    try
+    {
+        if (!impl_ || model < PgpTrustModel::Default || model > PgpTrustModel::Always)
+        {
+            return INVALID_ARGUMENT;
+        }
+        impl_->trustModel = model;
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+PgpTrustModel CPgpEngineWrapper::GetTrustModel(void) const
+{
+    try
+    {
+        return impl_ ? impl_->trustModel : PgpTrustModel::Default;
+    }
+    catch (...)
+    {
+        return PgpTrustModel::Default;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::SetTofuPolicy(const char* fingerprint, int fingerprintSize, PgpTofuPolicy policy)
+{
+    try
+    {
+        if (policy < PgpTofuPolicy::Auto || policy > PgpTofuPolicy::Ask)
+        {
+            return INVALID_ARGUMENT;
+        }
+        int size = 0;
+        const int status = GetKeyTrustRecords(fingerprint, fingerprintSize, false, 0, nullptr, &size);
+        if (status != BUFFER_TOO_SMALL)
+        {
+            return status;
+        }
+        constexpr const char* policies[] = {"auto", "good", "unknown", "bad", "ask"};
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--tofu-policy", policies[static_cast<int>(policy)],
+                                 normalizeV4Fingerprint(fingerprint, fingerprintSize)});
+        const auto result = runGpgProcess(args, {});
+        return result.started && result.exitCode == 0 ? NO_ERROR : UNEXPECTED_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::CheckTrustDatabase(void)
+{
+    try
+    {
+        if (!impl_ || !impl_->homeDirReady)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (!impl_->gpgFound)
+        {
+            return NOT_IMPLEMENTED;
+        }
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--no-tty", "--check-trustdb"});
+        const auto result = runGpgProcess(args, {});
+        return result.started && result.exitCode == 0 ? NO_ERROR : UNEXPECTED_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::GetKeyTrustRecords(const char* fingerprint, int fingerprintSize, bool checkCertifications, int capacity, char* output, int* outputSize) const
+{
+    if (outputSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputSize = 0;
+    try
+    {
+        const auto target = normalizeV4Fingerprint(fingerprint, fingerprintSize);
+        if (!impl_ || target.empty() || capacity < 0)
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (!impl_->gpgFound)
+        {
+            return NOT_IMPLEMENTED;
+        }
+        if (!impl_->homeDirReady)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--no-tty", "--no-auto-key-retrieve", "--with-colons", "--with-tofu-info",
+                                 checkCertifications ? "--check-sigs" : "--list-keys", target});
+        const auto result = runGpgProcess(args, {});
+        if (!result.started || result.exitCode != 0)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        std::string records;
+        std::istringstream lines(result.output);
+        std::string line;
+        bool primarySeen = false;
+        bool primaryMatched = false;
+        while (std::getline(lines, line))
+        {
+            if (!line.empty() && line.back() == '\r')
+            {
+                line.pop_back();
+            }
+            const auto type = line.substr(0, line.find(':'));
+            if (type == "pub")
+            {
+                if (primarySeen)
+                {
+                    return INVALID_DATA;
+                }
+                primarySeen = true;
+            }
+            if (type == "fpr" && primarySeen && !primaryMatched)
+            {
+                primaryMatched = line.compare(0, 12, "fpr:::::::::") == 0 &&
+                                 line.compare(12, target.size() + 1, target + ':') == 0;
+                if (!primaryMatched)
+                {
+                    return INVALID_DATA;
+                }
+            }
+            if (type == "pub" || type == "uid" || type == "uat" || type == "sub" ||
+                type == "fpr" || type == "sig" || type == "rev" || type == "tfs")
+            {
+                records += line;
+                records += '\n';
+            }
+        }
+        if (!primaryMatched || records.size() > INT_MAX)
+        {
+            return INVALID_DATA;
+        }
+        return writeWrapperInspectionRecords(records, capacity, output, outputSize);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize, const char* password, int passwordSize, unsigned int expirationSeconds)
+{
+    try
+    {
+        if (!impl_ || curve < PgpEccCurve::Curve25519 || curve > PgpEccCurve::BrainpoolP512)
+        {
+            return INVALID_ARGUMENT;
+        }
+        constexpr const char* curves[] = {"ed25519", "nistp256", "nistp384", "nistp521",
+                                          "brainpoolP256r1", "brainpoolP384r1", "brainpoolP512r1"};
+        return impl_->generateKeyPairInternal(userId, userIdSize, password, passwordSize, expirationSeconds,
+                                              curves[static_cast<int>(curve)]);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::GenerateKeyPairWithRevoker(const char* userId, int userIdSize, const char* password, int passwordSize, unsigned int expirationSeconds, const char* revokerFingerprint, int fingerprintSize)
+{
+    try
+    {
+        int size = 0;
+        const int status = GetKeyTrustRecords(revokerFingerprint, fingerprintSize, false, 0, nullptr, &size);
+        if (status != BUFFER_TOO_SMALL)
+        {
+            return status;
+        }
+        return impl_->generateKeyPairInternal(userId, userIdSize, password, passwordSize, expirationSeconds,
+                                              nullptr, normalizeV4Fingerprint(revokerFingerprint, fingerprintSize));
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::AddAdditionalDecryptionSubkey(const char* subkeyFingerprint, int fingerprintSize, const char* password, int passwordSize)
+{
+    try
+    {
+        const auto fingerprint = normalizeV4Fingerprint(subkeyFingerprint, fingerprintSize);
+        if (!impl_ || fingerprint.empty() || passwordSize < 0 || passwordSize > 4095 ||
+            (passwordSize > 0 && (password == nullptr ||
+             std::memchr(password, '\r', passwordSize) != nullptr ||
+             std::memchr(password, '\n', passwordSize) != nullptr ||
+             std::memchr(password, '\0', passwordSize) != nullptr)))
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (!impl_->gpgFound)
+        {
+            return NOT_IMPLEMENTED;
+        }
+        if (!impl_->homeDirReady || !impl_->ownKeyGenerated)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--no-tty", "--pinentry-mode", "loopback", "--passphrase-fd", "0",
+                                 "--quick-add-adsk", impl_->ownKeyFingerprint, fingerprint});
+        std::string stdinData(passwordSize == 0 ? "" : password, static_cast<std::size_t>(passwordSize));
+        stdinData.push_back('\n');
+        const auto result = runGpgProcess(args, stdinData);
+        if (!result.started || result.exitCode != 0)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        return impl_->refreshOwnExportSnapshots(stdinData, false);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::Impl::refreshOwnExportSnapshots(const std::string& passphraseLine, bool requirePublicChange)
+{
+    try
+    {
+        auto args = baseArgs();
+        args.insert(args.end(), {"--armor", "--export", ownKeyFingerprint});
+        auto publicBlock = runGpgProcess(args, {});
+        if (!publicBlock.started || publicBlock.exitCode != 0 ||
+            publicBlock.output.find("-----BEGIN PGP PUBLIC KEY BLOCK-----") == std::string::npos)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (requirePublicChange && ownPublicKeyArmored == publicBlock.output)
+        {
+            return INVALID_DATA;
+        }
+        ownPublicKeyArmored.swap(publicBlock.output);
+        if (!ownSecretKeyArmored.empty())
+        {
+            args = baseArgs();
+            args.insert(args.end(), {"--pinentry-mode", "loopback", "--passphrase-fd", "0", "--armor",
+                                     "--export-secret-keys", ownKeyFingerprint});
+            auto secretBlock = runGpgProcess(args, passphraseLine);
+            if (!secretBlock.started || secretBlock.exitCode != 0 ||
+                secretBlock.output.find("-----BEGIN PGP PRIVATE KEY BLOCK-----") == std::string::npos)
+            {
+                ownSecretKeyArmored.clear();
+                return UNEXPECTED_ERROR;
+            }
+            ownSecretKeyArmored.swap(secretBlock.output);
+        }
+        return NO_ERROR;
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::AddPhotoId(const char* jpegPath, const char* password, int passwordSize)
+{
+    try
+    {
+        if (!impl_ || jpegPath == nullptr || jpegPath[0] == '\0' || passwordSize < 0 || passwordSize > 4095 ||
+            (passwordSize > 0 && (password == nullptr ||
+             std::memchr(password, '\r', passwordSize) != nullptr ||
+             std::memchr(password, '\n', passwordSize) != nullptr ||
+             std::memchr(password, '\0', passwordSize) != nullptr)))
+        {
+            return INVALID_ARGUMENT;
+        }
+        if (!impl_->gpgFound)
+        {
+            return NOT_IMPLEMENTED;
+        }
+        if (!impl_->homeDirReady || !impl_->ownKeyGenerated)
+        {
+            return UNEXPECTED_ERROR;
+        }
+
+        const std::u8string inputPath(jpegPath, jpegPath + std::strlen(jpegPath));
+        const auto fullPath = std::filesystem::absolute(std::filesystem::path(inputPath));
+        const auto utf8 = fullPath.u8string();
+        const std::string path(utf8.begin(), utf8.end());
+        if (path.find_first_of("\r\n") != std::string::npos)
+        {
+            return INVALID_ARGUMENT;
+        }
+        std::ifstream image(fullPath, std::ios::binary);
+        unsigned char marker[2]{};
+        if (!image.read(reinterpret_cast<char*>(marker), sizeof(marker)) || marker[0] != 0xFF || marker[1] != 0xD8)
+        {
+            return INVALID_DATA;
+        }
+        image.close();
+
+        std::string passphraseLine(passwordSize == 0 ? "" : password, static_cast<std::size_t>(passwordSize));
+        passphraseLine.push_back('\n');
+        auto args = impl_->baseArgs();
+        args.insert(args.end(), {"--no-tty", "--pinentry-mode", "loopback", "--passphrase-fd", "0",
+                                 "--command-fd", "0", "--edit-key", impl_->ownKeyFingerprint});
+        const auto result = runGpgProcess(args, passphraseLine + "addphoto\n" + path + "\nsave\n");
+        if (!result.started || result.exitCode != 0)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        return impl_->refreshOwnExportSnapshots(passphraseLine, true);
+    }
+    catch (...)
+    {
+        return UNEXPECTED_ERROR;
+    }
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngineWrapper::GenerateDesignatedRevocation(const char* fingerprint, int fingerprintSize, const char* password, int passwordSize, int capacity, char* output, int* outputSize)
+{
+    if (outputSize == nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+    *outputSize = 0;
+    try
+    {
+        const auto target = normalizeV4Fingerprint(fingerprint, fingerprintSize);
+        if (!impl_ || target.empty() || target == impl_->ownKeyFingerprint || capacity < 0 ||
+            passwordSize < 0 || passwordSize > 4095 ||
+            (passwordSize > 0 && (password == nullptr ||
+             std::memchr(password, '\r', passwordSize) != nullptr ||
+             std::memchr(password, '\n', passwordSize) != nullptr ||
+             std::memchr(password, '\0', passwordSize) != nullptr)))
+        {
+            return INVALID_ARGUMENT;
+        }
+        int size = 0;
+        const int lookup = GetKeyTrustRecords(fingerprint, fingerprintSize, false, 0, nullptr, &size);
+        if (lookup != BUFFER_TOO_SMALL)
+        {
+            return lookup;
+        }
+        std::string armored;
+        const int status = impl_->revokeKeyCommon(password, passwordSize, 0, nullptr, 0, armored, target);
+        if (status != NO_ERROR)
+        {
+            return status;
+        }
+        return writeWrapperInspectionRecords(armored, capacity, output, outputSize);
     }
     catch (...)
     {

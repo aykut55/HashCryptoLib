@@ -10,20 +10,9 @@
 
 #include "PythonScriptEngine.h"
 
-// The vendored CPython embed (3rdParty\scripts\python312, see 3rdParty/PYTHON_EMBED.md) is x64 ONLY:
-// python.org's Windows embeddable package ships amd64 binaries only, no Win32/x86 build. Rules.md
-// guarantees ARCH_X64/ARCH_WIN64 (x64) and ARCH_X86/ARCH_WIN32 (Win32) are defined by every
-// projects/msvc project, so those are the primary switch; _WIN64 is only a fallback for a build that
-// defines neither (e.g. a standalone compile outside this repo's own project files). When this is 0,
-// NOT ONE pybind11/Python header is compiled in, and every method below reports the same honest-
-// unsupported behaviour LibgcryptProvider.cpp already established for its own x64-only gap (throwing
-// CScriptException for the two methods that have no other way to report "this build has no Python
-// support", and false/0/empty string for GetGlobalBool/Int/String, matching their own already-
-// established "return a safe default on any failure" convention).
-#if defined(ARCH_X64) || defined(ARCH_WIN64)
+// MSVC runners link the CPython runtime matching their target architecture.
+#if defined(ARCH_X64) || defined(ARCH_WIN64) || (defined(_MSC_VER) && (defined(ARCH_X86) || defined(ARCH_WIN32)))
 #define CRYPTOAPI_PYTHON_AVAILABLE 1
-#elif defined(ARCH_X86) || defined(ARCH_WIN32)
-#define CRYPTOAPI_PYTHON_AVAILABLE 0
 #elif defined(_WIN64)
 #define CRYPTOAPI_PYTHON_AVAILABLE 1
 #else
@@ -35,8 +24,7 @@
 // pybind11 embedding's well-known Debug-build ABI gotcha: python.org's Windows embeddable package
 // ships Release-only binaries (no python312_d.dll / python312_d.lib); pybind11/embed.h checks the
 // _DEBUG macro and, if it is defined, tries to link against the debug-suffixed import library, which
-// does not exist anywhere in our vendored set (Debug|x64 links the exact same python312.lib as
-// Release|x64). This is pybind11's own documented workaround: temporarily #undef _DEBUG before
+// does not exist anywhere in our vendored set (Debug and Release link the same python312.lib for each target architecture). This is pybind11's own documented workaround: temporarily #undef _DEBUG before
 // #include <pybind11/embed.h>, then restore it immediately after -- guarded, so this only restores
 // what was actually there (a Release build never had _DEBUG defined in the first place).
 #ifdef _DEBUG
@@ -151,9 +139,8 @@ namespace
 
     // GetModuleFileNameW(nullptr, ...) reports the currently running executable's own path -- this
     // is deliberately NOT the source-tree vendored path (3rdParty\scripts\python312\bin), which will
-    // not exist wherever AppBuilder.exe eventually gets deployed/copied to. AppBuilder.vcxproj's own
-    // PostBuildEvent (see the x64-only ItemDefinitionGroup for CPythonScriptEngine) copies
-    // python312.dll/*.pyd/python312.zip next to the built executable itself, so pointing the
+    // not exist wherever AppBuilder.exe eventually gets deployed/copied to. The MSVC runtime copy step places
+    // python312.dll, *.pyd and python312.zip next to the built executable itself, so pointing the
     // interpreter's module search path at the executable's own directory is what actually finds them
     // at runtime, in a real build output directory as much as in a hypothetical deployed one.
     std::wstring getExecutableDirectory(void)
@@ -662,8 +649,7 @@ CPythonScriptEngine::CPythonScriptEngine()
             // Explicit module search path: bypasses CPython's usual registry/landmark-file path
             // discovery (which assumes either a full install or python.exe's own ._pth-based
             // isolated mode) entirely -- AppBuilder.exe is neither, so this is the documented way to
-            // point an embedded interpreter straight at the exact files the PostBuildEvent step
-            // (AppBuilder.vcxproj's Python x64-only ItemDefinitionGroup) copies next to it:
+            // point an embedded interpreter straight at the files MSVC copies next to it:
             // python312.zip for the stdlib, and the executable's own directory for any loose *.pyd
             // extension modules (_socket, _ssl, etc.) alongside their supporting DLLs.
             config.module_search_paths_set = 1;
@@ -905,14 +891,14 @@ CPythonScriptEngine::CPythonScriptEngine()
 void CPythonScriptEngine::RunFile(const std::string& filePath)
 {
     (void)filePath;
-    throw CScriptException(NOT_IMPLEMENTED, "RunFile: Python scripting requires an x64 build (no Win32 CPython binary is vendored)");
+    throw CScriptException(NOT_IMPLEMENTED, "RunFile: This build does not include a CPython runtime");
 }
 // -----------------------------------------------------------------------------
 
 void CPythonScriptEngine::RunString(const std::string& code)
 {
     (void)code;
-    throw CScriptException(NOT_IMPLEMENTED, "RunString: Python scripting requires an x64 build (no Win32 CPython binary is vendored)");
+    throw CScriptException(NOT_IMPLEMENTED, "RunString: This build does not include a CPython runtime");
 }
 // -----------------------------------------------------------------------------
 

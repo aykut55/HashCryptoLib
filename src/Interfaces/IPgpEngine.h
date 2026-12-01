@@ -16,7 +16,19 @@ namespace CryptoApiNS
 enum PgpKeyAlgorithm
 {
     PGP_KEY_ALGORITHM_RSA           = 0,
-    PGP_KEY_ALGORITHM_ED25519_X25519 = 1
+    PGP_KEY_ALGORITHM_ED25519_X25519 = 1,
+    PGP_KEY_ALGORITHM_PRIME_EC      = 2
+};
+
+enum class PgpEccCurve
+{
+    Curve25519,
+    NistP256,
+    NistP384,
+    NistP521,
+    BrainpoolP256,
+    BrainpoolP384,
+    BrainpoolP512
 };
 
 // Which RFC 4880 Compressed Data packet (tag 8, section 5.6) encoding EncryptFileCompressed uses --
@@ -30,17 +42,34 @@ enum PgpFileCompressionAlgorithm
     PGP_FILE_COMPRESSION_ALGORITHM_ZLIB = 2
 };
 
-// RFC 4880 section 9.3 symmetric-key algorithm registry entries SetSymmetricCipherPreference below
-// can select -- deliberately limited to this engine's own already-16-byte-block ciphers (AES in
-// all 3 key sizes); the 8-byte-block legacy ciphers (TripleDES/3, CAST5/3, Blowfish/4) would need
-// the SEIP CFB framing generalized first (currently assumes a 16-byte block throughout), out of
-// scope here. Values match the OpenPGP registry directly, same convention as
-// PgpFileCompressionAlgorithm below.
+// OpenPGP symmetric-key algorithm identifiers.
 enum PgpSymmetricAlgorithm
 {
+    PGP_SYMMETRIC_IDEA = 1,
+    PGP_SYMMETRIC_TRIPLEDES = 2,
+    PGP_SYMMETRIC_CAST5 = 3,
+    PGP_SYMMETRIC_BLOWFISH = 4,
     PGP_SYMMETRIC_AES128 = 7,
     PGP_SYMMETRIC_AES192 = 8,
-    PGP_SYMMETRIC_AES256 = 9
+    PGP_SYMMETRIC_AES256 = 9,
+    PGP_SYMMETRIC_TWOFISH = 10,
+    PGP_SYMMETRIC_CAMELLIA128 = 11,
+    PGP_SYMMETRIC_CAMELLIA192 = 12,
+    PGP_SYMMETRIC_CAMELLIA256 = 13
+};
+
+enum PgpS2kHashAlgorithm
+{
+    PGP_S2K_HASH_SHA256 = 8,
+    PGP_S2K_HASH_SHA384 = 9,
+    PGP_S2K_HASH_SHA512 = 10,
+    PGP_S2K_HASH_SHA224 = 11
+};
+
+enum PgpRevocationTarget
+{
+    PGP_REVOCATION_USER_ID,
+    PGP_REVOCATION_SUBKEY
 };
 
 // The two negative sentinel values GetCompression() writes into its compressionAlgorithm
@@ -176,12 +205,9 @@ public:
 
     virtual int ImportAdditionalRecipientPublicKey(const unsigned char* keyBlockBuffer, const int keyBlockBufferSize) = 0;
 
-    // Selects which symmetric cipher EncryptBuffer/EncryptStringArmored/EncryptFile/
-    // EncryptFileCompressed/EncryptAndSignBuffer/EncryptAndSignStringArmored use from this point on
-    // (persists on the instance; default is PGP_SYMMETRIC_AES256, this engine's original fixed
-    // behavior). Decrypt*/DecryptAndVerify* never need this -- they already dispatch on whatever
-    // algorithm octet the message itself carries (RFC 4880 section 5.1), including AES-128/192/256
-    // produced by a real foreign sender (verified against GnuPG's own default of AES-128).
+    // Selects the message cipher for buffer and file encryption, including signed messages.
+    // Defaults to AES-256. IDEA, TripleDES and CAST5 are accepted only while reading messages.
+    // Decryption selects the cipher identified in the message. Secret-key S2K remains AES-only.
     virtual int SetSymmetricCipherPreference(const PgpSymmetricAlgorithm algorithm) = 0;
     virtual PgpSymmetricAlgorithm GetSymmetricCipherPreference(void) const = 0;
 
@@ -294,6 +320,100 @@ public:
     // decrypting first.
     virtual int ListPackets( const unsigned char* inputBuffer, const int inputBufferSize,
                             const int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const = 0;
+
+    // Encrypt explicit input/output pairs in order. Stops on the first error or cancellation.
+    // Completed outputs remain available, and existing destinations are never overwritten.
+    virtual int EncryptFiles(const char* const* inputPaths, const char* const* outputPaths, int fileCount,
+                             int* completedCount, ProgressCallback onProgress, void* progressUserData) = 0;
+
+    // Encrypt regular files into a separate directory tree, appending .pgp to each name.
+    // Progress follows EncryptFile and restarts for each file.
+    virtual int EncryptFolder(const char* inputDirectory, const char* outputDirectory, bool recursive,
+                              int* completedCount, ProgressCallback onProgress, void* progressUserData) = 0;
+
+    // Sets the iterated-and-salted S2K byte count for new secret material from GenerateKeyPair,
+    // AddSubkey, and ChangePassword. Valid requests are 1024 to 65011712, rounded up to the next
+    // encodable value. The default is 65536. Existing secret packets keep their original count.
+    virtual int SetS2kCount(unsigned int byteCount) = 0;
+    virtual unsigned int GetS2kCount(void) const = 0;
+
+    // These settings protect newly generated or reprotected secret packets. Message encryption
+    // has a separate cipher preference. Defaults: SHA-256 and AES-256.
+    virtual int SetS2kHash(PgpS2kHashAlgorithm algorithm) = 0;
+    virtual PgpS2kHashAlgorithm GetS2kHash(void) const = 0;
+    virtual int SetS2kCipher(PgpSymmetricAlgorithm algorithm) = 0;
+    virtual PgpSymmetricAlgorithm GetS2kCipher(void) const = 0;
+
+    // Read-only HKP/HKPS lookup using a server origin and a UTF-8 query. The result is the
+    // length-delimited machine-readable index; HTTP 404 is represented by "info:1:0\n".
+    // A capacity retry issues another request.
+    virtual int SearchKeys(const char* keyserverUrl, int keyserverUrlSize, const char* query, int querySize,
+                           int outputBufferCapacity, char* outputBuffer, int* outputBufferSize) const = 0;
+
+    // Downloads one armored public key by exact 40-hex primary fingerprint. HTTP 404 sets
+    // found=false. A found block matches the fingerprint and is returned without importing it.
+    virtual int ReceiveKey(const char* keyserverUrl, int keyserverUrlSize, const char* fingerprint,
+                           int fingerprintSize, bool* found, int outputBufferCapacity,
+                           char* outputBuffer, int* outputBufferSize) const = 0;
+
+    // Publishes this instance's own public key. Call only with the intended keyserver.
+    virtual int SendKey(const char* keyserverUrl, int keyserverUrlSize) const = 0;
+
+    // Refreshes the primary imported peer by its existing fingerprint. A missing key leaves
+    // updated=false. Self-signatures must use a signature profile supported by the native engine.
+    virtual int RefreshPeerKey(const char* keyserverUrl, int keyserverUrlSize, bool* updated) = 0;
+
+    // Saves the active RSA or Ed25519/X25519 identity in a password-protected OpenPGP file named by its
+    // fingerprint. The directory is created if needed. Existing files are kept.
+    virtual int SaveOwnIdentity(const char* directory) const = 0;
+    // Lists stored primary fingerprints, one per line without a NUL terminator.
+    virtual int ListOwnIdentities(const char* directory, int capacity, char* output, int* outputSize) const = 0;
+    // Loads a native identity by its 40-hex fingerprint. Failure keeps the active key.
+    virtual int LoadOwnIdentity(const char* directory, const char* fingerprint, int fingerprintSize,
+                                const char* password, int passwordSize) = 0;
+    // Finds stored identities by exact 16-hex primary Key ID or a UID substring.
+    // ASCII letters compare case-insensitively. Output is a sorted list of full fingerprints.
+    virtual int FindOwnIdentities(const char* directory, const char* query, int querySize, bool byKeyId,
+                                  int capacity, char* output, int* outputSize) const = 0;
+
+    // Reads a v4 revocation signature attached to a UID or subkey in a public key block
+    // (binary or armored). Both indices are zero-based in packet order. Metadata inspection
+    // only: callers must verify signatures separately before trusting the result.
+    // If the target exists but the requested revocation does not, found is false, code is
+    // zero and text size is zero. A found revocation's text size includes its NUL terminator.
+    virtual int GetKeyBlockRevocationReason(const unsigned char* keyBlock, int keyBlockSize, PgpRevocationTarget target,
+                                            int targetIndex, int revocationIndex, bool* found, unsigned char* reasonCode,
+                                            int reasonTextCapacity, char* reasonText, int* reasonTextSize) const = 0;
+
+    // Imports a v4 OpenPGP public key from a GnuPG KBX file by its 40-hex primary fingerprint.
+    // Paths are UTF-8. Files up to 64 MiB are supported. A missing key returns NO_ERROR with found=false.
+    // No trust settings are imported.
+    virtual int ImportPeerPublicKeyFromKbx(const char* filePath, const char* fingerprint, int fingerprintSize, bool* found) = 0;
+
+    // Copies a JPEG image attribute by zero-based index from a public key block.
+    // Use capacity zero to query size. This operation reads packet data without trusting the image.
+    virtual int GetKeyBlockJpegPhoto(const unsigned char* keyBlock, int keyBlockSize, int photoIndex,
+                             int capacity, unsigned char* output, int* outputSize) const = 0;
+
+    // Produces an RSA/SHA-256 version 3 detached binary signature for legacy readers.
+    virtual int SignBufferV3(const char* password, int passwordSize, const unsigned char* inputBuffer, int inputBufferSize,
+                     int capacity, unsigned char* output, int* outputSize) = 0;
+
+    virtual int AddPhotoId(const unsigned char* jpeg, int jpegSize, const char* password, int passwordSize) = 0;
+
+    // Authorizes the primary RSA or Ed25519 key in a verified public key block to revoke this identity.
+    virtual int AddDesignatedRevoker(const unsigned char* keyBlock, int keyBlockSize, const char* password, int passwordSize) = 0;
+
+    // Signs a revocation for a key whose verified direct-key signature designates the active identity.
+    virtual int GenerateDesignatedRevocation(const unsigned char* keyBlock, int keyBlockSize, const char* password,
+                                     int passwordSize, int capacity, char* output, int* outputSize) = 0;
+
+    // Attaches an authenticated external encryption subkey selected by full v4 fingerprint.
+    virtual int AddAdditionalDecryptionSubkey(const unsigned char* keyBlock, int keyBlockSize, const char* fingerprint,
+                                      int fingerprintSize, const char* password, int passwordSize) = 0;
+
+    virtual int GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize, const char* password,
+                                int passwordSize, unsigned int expirationSeconds) = 0;
 
 protected:
 

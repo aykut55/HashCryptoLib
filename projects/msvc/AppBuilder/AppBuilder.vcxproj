@@ -182,16 +182,6 @@ xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\*.pyd" "$(O
 xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\python312.zip" "$(OutDir)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
-  <!-- CPythonScriptEngine (fourth scripting binding library, see PythonScriptEngine.h/.cpp) embeds
-       CPython via pybind11; like libgcrypt, this is x64 ONLY: python.org's Windows embeddable
-       package (the practical source for a manually-vendored DLL+stdlib, see
-       3rdParty/PYTHON_EMBED.md for exactly how 3rdParty\scripts\python312 was assembled) ships amd64
-       binaries only, no Win32/x86 build. No Win32/x86 configuration links this; PythonScriptEngine.cpp
-       compiles to an all-unsupported stub there (its own ARCH_X64/ARCH_WIN64 guard), same precedent
-       as LibgcryptProvider.cpp, keeping all 4 configurations buildable per Rules.md. The import
-       library (3rdParty\scripts\python312\libs\python312.lib) was hand-generated from
-       python312.dll's own export table via dumpbin+lib.exe; python.org's embeddable package does
-       not ship one; see 3rdParty/PYTHON_EMBED.md. -->
   <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <Link>
       <AdditionalLibraryDirectories>$(ProjectDir)..\..\..\3rdParty\scripts\python312\libs;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
@@ -399,15 +389,7 @@ xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\python312.z
     <ClCompile Include="..\..\..\src\Scripts\ChaiScript\ChaiScriptEngine.cpp">
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
-    <!-- pybind11's py::class_/py::init<>()/py::enum_ registration is template-heavy the same way
-         sol2's/LuaBridge's/ChaiScript's is; /bigobj for the same reason. Compiled on ALL 4
-         configurations (Rules.md requires every configuration to build) but only does real work on
-         x64; see the ARCH_X64/ARCH_WIN64 guard at the top of PythonScriptEngine.cpp, same
-         precedent as LibgcryptProvider.cpp's own x64-only guard. Python/pybind11 include paths are
-         added here rather than in a project-wide ItemDefinitionGroup because pybind11/Python.h must
-         never be visible to any OTHER translation unit (it also drags in Windows.h and redefines
-         NO_ERROR/EncryptFile/DecryptFile the same way ChaiScript's own headers do; see that file's
-         own top-of-file comment for the full reasoning). -->
+    <!-- Keep CPython and pybind11 headers private to the Python engine. -->
     <ClCompile Include="..\..\..\src\Scripts\PythonScript\PythonScriptEngine.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\..\3rdParty\scripts\pybind11310\include;$(ProjectDir)..\..\..\3rdParty\scripts\python312\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
@@ -451,6 +433,7 @@ xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\scripts\python312\bin\python312.z
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
+  <Import Project="..\PythonWin32.props" Condition="'$(Platform)'=='Win32'" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
