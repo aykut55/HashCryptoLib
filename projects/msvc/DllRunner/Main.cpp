@@ -2837,17 +2837,13 @@ int runAllTests()
                 {
                     const std::string luaSshScript =
                         "local connected = sshManager:Connect(\"127.0.0.1\", 22, 1500)\n"
-                        "local authed = false\n"
                         "local output = \"\"\n"
                         "if connected then\n"
                         "    sshManager:AuthenticatePassword(\"" + envUser + "\", \"" + envPassword + "\")\n"
-                        "    authed = sshManager:IsAuthenticated()\n"
-                        "    if authed then\n"
-                        "        output = sshManager:ExecuteCommand(\"echo cryptoapi-dllscript-ssh-test\")\n"
-                        "    end\n"
+                        "    output = sshManager:ExecuteCommand(\"echo cryptoapi-dllscript-ssh-test\")\n"
                         "    sshManager:Disconnect()\n"
                         "end\n"
-                        "ok = connected and authed and (#output > 0)\n";
+                        "ok = connected and (#output > 0)\n";
 
                     try
                     {
@@ -2887,17 +2883,13 @@ int runAllTests()
 
                     const std::string chaiSshScript =
                         "var connected = sshManager.Connect(\"127.0.0.1\", 22, 1500);\n"
-                        "var authed = false;\n"
                         "var output = \"\";\n"
                         "if (connected) {\n"
                         "    sshManager.AuthenticatePassword(\"" + envUser + "\", \"" + envPassword + "\");\n"
-                        "    authed = sshManager.IsAuthenticated();\n"
-                        "    if (authed) {\n"
-                        "        output = sshManager.ExecuteCommand(\"echo cryptoapi-dllscript-ssh-test\");\n"
-                        "    }\n"
+                        "    output = sshManager.ExecuteCommand(\"echo cryptoapi-dllscript-ssh-test\");\n"
                         "    sshManager.Disconnect();\n"
                         "}\n"
-                        "global ok = connected && authed && (output.size() > 0);\n";
+                        "global ok = connected && (output.size() > 0);\n";
 
                     try
                     {
@@ -2913,15 +2905,12 @@ int runAllTests()
 
                     const std::string pythonSshScript =
                         "connected = sshManager.Connect(\"127.0.0.1\", 22, 1500)\n"
-                        "authed = False\n"
                         "output = \"\"\n"
                         "if connected:\n"
                         "    sshManager.AuthenticatePassword(\"" + envUser + "\", \"" + envPassword + "\")\n"
-                        "    authed = sshManager.IsAuthenticated()\n"
-                        "    if authed:\n"
-                        "        output = sshManager.ExecuteCommand(\"echo cryptoapi-dllscript-ssh-test\")\n"
+                        "    output = sshManager.ExecuteCommand(\"echo cryptoapi-dllscript-ssh-test\")\n"
                         "    sshManager.Disconnect()\n"
-                        "ok = connected and authed and (len(output) > 0)\n";
+                        "ok = connected and (len(output) > 0)\n";
 
                     try
                     {

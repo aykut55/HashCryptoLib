@@ -13,6 +13,8 @@
 #undef DecryptFile
 #endif
 
+#include "openssl/evp.h"
+
 #include "cryptopp890/aes.h"
 #include "cryptopp890/blowfish.h"
 #include "cryptopp890/camellia.h"
@@ -24,6 +26,7 @@
 #include "cryptopp890/filters.h"
 #include "cryptopp890/oids.h"
 #include "cryptopp890/integer.h"
+#include "cryptopp890/hkdf.h"
 #include "cryptopp890/modes.h"
 #include "cryptopp890/osrng.h"
 #include "cryptopp890/rsa.h"
@@ -71,6 +74,7 @@ namespace
     const unsigned char PGP_TAG_USER_ATTRIBUTE  = 17;
     const unsigned char PGP_TAG_SEIP            = 18;
     const unsigned char PGP_TAG_AEAD            = 20;
+    const unsigned char PGP_TAG_PADDING         = 21;
 }
 
 // One encryption-only recipient (RFC 4880 Public-Key Encrypted Session Key, tag 1) -- either an
@@ -100,12 +104,20 @@ struct PgpOwnPrimeKey
     unsigned char hash = 0;
 };
 
+enum class PgpDataFormat
+{
+    SeipdV1,
+    LibrePgpOcb,
+    SeipdV2
+};
+
 struct PgpEncryptionRecipient
 {
     std::shared_ptr<const PgpPrimeEcdhPublicKey> ecdhKey;
     PgpKeyAlgorithm algorithm;
     CryptoPP::RSA::PublicKey rsaPublicKey;
     unsigned char rsaKeyId[8];
+    unsigned char rsaFingerprint[20]{};
     unsigned char x25519PublicKey[32];
     unsigned char x25519KeyId[8];
     unsigned char x25519Fingerprint[20]; // needed as-is by the ECDH KDF's "param" (RFC 6637 section 7).
@@ -257,6 +269,7 @@ struct CPgpEngine::Impl
     unsigned char passwordCheckHash[32];
     std::uint32_t keyCreationTime;   // seconds since epoch, as embedded in the exported public key packet -- reused by RevokeKeyArmored so its recomputed public-key-packet body byte-matches the one already exported (and therefore fingerprints/Key-IDs the same).
     std::uint32_t keyExpirationSeconds; // 0 = never expires; otherwise seconds after keyCreationTime, as set by GenerateKeyPair's expiration overload.
+    PgpDataFormat dataFormat = PgpDataFormat::SeipdV1;
     PgpSymmetricAlgorithm symmetricCipherPreference; // see SetSymmetricCipherPreference's own doc comment.
     PgpS2kParameters s2k;
 
@@ -1038,7 +1051,7 @@ bool base64Decode(const std::string& text, std::vector<unsigned char>& out)
 }
 // -----------------------------------------------------------------------------
 
-std::string armorEncode(const std::string& label, const std::vector<unsigned char>& data)
+std::string armorEncode(const std::string& label, const std::vector<unsigned char>& data, bool includeChecksum = true)
 {
     try
     {
@@ -1056,12 +1069,15 @@ std::string armorEncode(const std::string& label, const std::vector<unsigned cha
             i += chunk;
         }
 
-        const std::uint32_t crc = crc24(data);
-        unsigned char crcBytes[3];
-        crcBytes[0] = static_cast<unsigned char>((crc >> 16) & 0xFF);
-        crcBytes[1] = static_cast<unsigned char>((crc >> 8) & 0xFF);
-        crcBytes[2] = static_cast<unsigned char>(crc & 0xFF);
-        out += "=" + base64Encode(std::vector<unsigned char>(crcBytes, crcBytes + 3)) + "\r\n";
+        if (includeChecksum)
+        {
+            const std::uint32_t crc = crc24(data);
+            unsigned char crcBytes[3];
+            crcBytes[0] = static_cast<unsigned char>((crc >> 16) & 0xFF);
+            crcBytes[1] = static_cast<unsigned char>((crc >> 8) & 0xFF);
+            crcBytes[2] = static_cast<unsigned char>(crc & 0xFF);
+            out += "=" + base64Encode(std::vector<unsigned char>(crcBytes, crcBytes + 3)) + "\r\n";
+        }
         out += "-----END " + label + "-----\r\n";
         return out;
     }
@@ -2756,14 +2772,32 @@ std::vector<unsigned char> derivePrimeEcdhKek(const PgpPrimeEcdhPublicKey& peer,
 }
 // -----------------------------------------------------------------------------
 
-std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecipient& recipient, const unsigned char* sessionKey, const std::size_t sessionKeyLength, const unsigned char cipherAlgorithmOctet)
+std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecipient& recipient, const unsigned char* sessionKey, const std::size_t sessionKeyLength, const unsigned char cipherAlgorithmOctet, PgpDataFormat format)
 {
     try
     {
         CryptoPP::AutoSeededRandomPool rng;
 
         std::vector<unsigned char> sessionKeyPlain;
-        sessionKeyPlain.push_back(cipherAlgorithmOctet);
+        const bool v6 = format == PgpDataFormat::SeipdV2;
+        if (!v6)
+        {
+            sessionKeyPlain.push_back(cipherAlgorithmOctet);
+        }
+        auto packetPrefix = [&](bool rsa)
+        {
+            if (v6)
+            {
+                const auto* fingerprint = rsa ? recipient.rsaFingerprint : recipient.x25519Fingerprint;
+                std::vector<unsigned char> body{6, 21, 4};
+                body.insert(body.end(), fingerprint, fingerprint + 20);
+                return body;
+            }
+            const auto* keyId = rsa ? recipient.rsaKeyId : recipient.x25519KeyId;
+            std::vector<unsigned char> body{3};
+            body.insert(body.end(), keyId, keyId + 8);
+            return body;
+        };
         sessionKeyPlain.insert(sessionKeyPlain.end(), sessionKey, sessionKey + sessionKeyLength);
         {
             unsigned int checksum = 0;
@@ -2783,9 +2817,7 @@ std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecip
             const CryptoPP::Integer cipherInt(pkcsCipher.data(), pkcsCipher.size());
             const std::vector<unsigned char> cipherMpi = encodeMpi(cipherInt);
 
-            std::vector<unsigned char> pkeskBody;
-            pkeskBody.push_back(3);
-            pkeskBody.insert(pkeskBody.end(), recipient.rsaKeyId, recipient.rsaKeyId + 8);
+            auto pkeskBody = packetPrefix(true);
             pkeskBody.push_back(PGP_ALGO_RSA);
             appendAll(pkeskBody, cipherMpi);
             return writePacket(PGP_TAG_PKESK, pkeskBody);
@@ -2847,9 +2879,7 @@ std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecip
                 return std::vector<unsigned char>();
             }
 
-            std::vector<unsigned char> pkeskBody;
-            pkeskBody.push_back(3);
-            pkeskBody.insert(pkeskBody.end(), recipient.x25519KeyId, recipient.x25519KeyId + 8);
+            auto pkeskBody = packetPrefix(false);
             pkeskBody.push_back(PGP_ALGO_ECDH);
             appendAll(pkeskBody, ephemeralMpi);
             pkeskBody.push_back(static_cast<unsigned char>(wrapped.size()));
@@ -2864,11 +2894,254 @@ std::vector<unsigned char> buildPkeskPacketForRecipient(const PgpEncryptionRecip
 }
 // -----------------------------------------------------------------------------
 
+const EVP_CIPHER* ocbCipher(unsigned char cipherId)
+{
+    switch (cipherId)
+    {
+        case PGP_SYMMETRIC_AES128: return EVP_aes_128_ocb();
+        case PGP_SYMMETRIC_AES192: return EVP_aes_192_ocb();
+        case PGP_SYMMETRIC_AES256: return EVP_aes_256_ocb();
+        default: return nullptr;
+    }
+}
+// -----------------------------------------------------------------------------
+
+constexpr std::size_t PGP_OCB_HEADER_SIZE = 19;
+constexpr std::size_t PGP_OCB_TAG_SIZE = 16;
+
+constexpr std::size_t PGP_SEIPD_V2_HEADER_SIZE = 36;
+
+std::size_t ocbHeaderSize(unsigned char version)
+{
+    return version == 2 ? PGP_SEIPD_V2_HEADER_SIZE : PGP_OCB_HEADER_SIZE;
+}
+
+struct OcbPacketKey
+{
+    CryptoPP::SecByteBlock material;
+    std::size_t keyLength;
+
+    OcbPacketKey(const unsigned char* header, const unsigned char* sessionKey)
+        : keyLength(pgpSymmetricSessionKeyLength(header[1]))
+    {
+        if (header[0] == 0)
+        {
+            return;
+        }
+        const bool seipdV2 = header[0] == 2;
+        material.resize(keyLength + (seipdV2 ? 7 : 15));
+        if (seipdV2)
+        {
+            const unsigned char info[] = {0xD2, header[0], header[1], header[2], header[3]};
+            CryptoPP::HKDF<CryptoPP::SHA256>().DeriveKey(material.data(), material.size(),
+                sessionKey, keyLength, header + 4, 32, info, sizeof(info));
+        }
+        else
+        {
+            std::copy_n(sessionKey, keyLength, material.data());
+            std::copy_n(header + 4, 15, material.data() + keyLength);
+        }
+    }
+};
+// -----------------------------------------------------------------------------
+
+bool processOcbChunk(EVP_CIPHER_CTX* context, const EVP_CIPHER* cipher, bool encrypt,
+                     const unsigned char* header, const OcbPacketKey& key,
+                     std::uint64_t index, std::uint64_t totalSize, bool finalTag,
+                     const unsigned char* input, std::size_t length, unsigned char* output)
+{
+    std::array<unsigned char, 15> nonce{};
+    const bool seipdV2 = header[0] == 2;
+    std::copy_n(key.material.data() + key.keyLength, seipdV2 ? 7 : 15, nonce.begin());
+    std::array<unsigned char, 21> aad{
+        static_cast<unsigned char>(seipdV2 ? 0xD2 : 0xD4), header[0], header[1], header[2], header[3]};
+    const std::size_t aadSize = seipdV2 ? 5 : 13;
+    for (std::size_t i = 0; i < 8; ++i)
+    {
+        const auto indexByte = static_cast<unsigned char>(index >> (8 * i));
+        nonce[14 - i] ^= indexByte;
+        if (!seipdV2)
+        {
+            aad[12 - i] = indexByte;
+        }
+        aad[aadSize + 7 - i] = static_cast<unsigned char>(totalSize >> (8 * i));
+    }
+
+    int ignored = 0;
+    int written = 0;
+    int tail = 0;
+    if (EVP_CipherInit_ex(context, cipher, nullptr, nullptr, nullptr, encrypt) != 1 ||
+        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_AEAD_SET_IVLEN, static_cast<int>(nonce.size()), nullptr) != 1 ||
+        EVP_CipherInit_ex(context, nullptr, nullptr, key.material.data(), nonce.data(), encrypt) != 1 ||
+        EVP_CipherUpdate(context, nullptr, &ignored, aad.data(), static_cast<int>(aadSize + (finalTag ? 8 : 0))) != 1 ||
+        (length != 0 && EVP_CipherUpdate(context, output, &written, input, static_cast<int>(length)) != 1) ||
+        (!encrypt && EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_AEAD_SET_TAG, PGP_OCB_TAG_SIZE,
+                                       const_cast<unsigned char*>(input + length)) != 1) ||
+        EVP_CipherFinal_ex(context, output + written, &tail) != 1 ||
+        static_cast<std::size_t>(written + tail) != length)
+    {
+        return false;
+    }
+
+    return !encrypt || EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_AEAD_GET_TAG, PGP_OCB_TAG_SIZE,
+                                          output + length) == 1;
+}
+// -----------------------------------------------------------------------------
+
+bool decryptOcbPacket(const unsigned char* body, std::size_t size, unsigned char cipherId,
+                      const std::vector<unsigned char>& key, std::vector<unsigned char>& output)
+{
+    if (size == 0)
+    {
+        return false;
+    }
+    const auto headerSize = ocbHeaderSize(body[0]);
+    const EVP_CIPHER* cipher = ocbCipher(cipherId);
+    if (!cipher || size < headerSize + 2 * PGP_OCB_TAG_SIZE ||
+        (body[0] != 1 && body[0] != 2) || body[1] != cipherId || body[2] != 2 || body[3] > 16)
+    {
+        return false;
+    }
+
+    std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> context(
+        EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+    if (!context)
+    {
+        return false;
+    }
+
+    const std::size_t chunkSize = std::size_t{1} << (body[3] + 6);
+    const std::size_t finalTagOffset = size - PGP_OCB_TAG_SIZE;
+    std::vector<unsigned char> plaintext;
+    std::uint64_t index = 0;
+    std::size_t offset = headerSize;
+    const OcbPacketKey packetKey(body, key.data());
+    while (offset != finalTagOffset)
+    {
+        if (finalTagOffset - offset <= PGP_OCB_TAG_SIZE)
+        {
+            return false;
+        }
+        const std::size_t length = std::min(chunkSize, finalTagOffset - offset - PGP_OCB_TAG_SIZE);
+        const std::size_t previousSize = plaintext.size();
+        plaintext.resize(previousSize + length + PGP_OCB_TAG_SIZE);
+        if (!processOcbChunk(context.get(), cipher, false, body, packetKey, index, 0, false,
+                             body + offset, length, plaintext.data() + previousSize))
+        {
+            return false;
+        }
+        plaintext.resize(previousSize + length);
+        offset += length + PGP_OCB_TAG_SIZE;
+        ++index;
+    }
+
+    std::array<unsigned char, PGP_OCB_TAG_SIZE> finalScratch{};
+    if (!processOcbChunk(context.get(), cipher, false, body, packetKey, index, plaintext.size(),
+                         true, body + offset, 0, finalScratch.data()))
+    {
+        return false;
+    }
+
+    output = std::move(plaintext);
+    return true;
+}
+// -----------------------------------------------------------------------------
+
+std::vector<unsigned char> encryptOcbPacket(const std::vector<unsigned char>& plaintext,
+                                            unsigned char cipherId, const unsigned char* key,
+                                            CryptoPP::AutoSeededRandomPool& rng, PgpDataFormat format)
+{
+    const EVP_CIPHER* cipher = ocbCipher(cipherId);
+    std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> context(
+        EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+    if (!cipher || !context || plaintext.empty())
+    {
+        return {};
+    }
+
+    const unsigned char chunkExponent = 10;
+    const std::size_t chunkSize = std::size_t{1} << (chunkExponent + 6);
+    const bool seipdV2 = format == PgpDataFormat::SeipdV2;
+    std::vector<unsigned char> body{static_cast<unsigned char>(seipdV2 ? 2 : 1), cipherId, 2, chunkExponent};
+    body.resize(ocbHeaderSize(body[0]));
+    rng.GenerateBlock(body.data() + 4, body.size() - 4);
+    const OcbPacketKey packetKey(body.data(), key);
+
+    std::uint64_t index = 0;
+    for (std::size_t offset = 0; offset < plaintext.size(); ++index)
+    {
+        const std::size_t length = std::min(chunkSize, plaintext.size() - offset);
+        const std::size_t start = body.size();
+        body.resize(start + length + PGP_OCB_TAG_SIZE);
+        if (!processOcbChunk(context.get(), cipher, true, body.data(), packetKey, index, 0, false,
+                             plaintext.data() + offset, length, body.data() + start))
+        {
+            return {};
+        }
+        offset += length;
+    }
+
+    const std::size_t start = body.size();
+    body.resize(start + PGP_OCB_TAG_SIZE);
+    if (!processOcbChunk(context.get(), cipher, true, body.data(), packetKey, index, plaintext.size(),
+                         true, nullptr, 0, body.data() + start))
+    {
+        return {};
+    }
+    return writePacket(seipdV2 ? PGP_TAG_SEIP : PGP_TAG_AEAD, body);
+}
+// -----------------------------------------------------------------------------
+
+std::vector<unsigned char> buildEncryptedDataPacket(const std::vector<unsigned char>& innerPacket,
+                                                    unsigned char cipherAlgorithmOctet,
+                                                    const unsigned char* sessionKey, std::size_t sessionKeyLength,
+                                                    CryptoPP::AutoSeededRandomPool& rng, PgpDataFormat format)
+{
+    if (format != PgpDataFormat::SeipdV1)
+    {
+        return encryptOcbPacket(innerPacket, cipherAlgorithmOctet, sessionKey, rng, format);
+    }
+    const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
+    const auto prefixSize = blockSize + 2;
+
+    unsigned char prefix[18];
+    rng.GenerateBlock(prefix, blockSize);
+    prefix[blockSize] = prefix[blockSize - 2];
+    prefix[blockSize + 1] = prefix[blockSize - 1];
+
+    std::vector<unsigned char> plainForCfb;
+    plainForCfb.insert(plainForCfb.end(), prefix, prefix + prefixSize);
+    appendAll(plainForCfb, innerPacket);
+
+    unsigned char mdcHash[20];
+    {
+        std::vector<unsigned char> mdcPreimage = plainForCfb;
+        mdcPreimage.push_back(0xD3);
+        mdcPreimage.push_back(0x14);
+        CryptoPP::SHA1().CalculateDigest(mdcHash, mdcPreimage.data(), mdcPreimage.size());
+    }
+    plainForCfb.push_back(0xD3);
+    plainForCfb.push_back(0x14);
+    plainForCfb.insert(plainForCfb.end(), mdcHash, mdcHash + 20);
+
+    std::vector<unsigned char> cfbCiphertext(plainForCfb.size());
+    {
+        const auto enc = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
+        enc->ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
+    }
+
+    std::vector<unsigned char> seipBody;
+    seipBody.push_back(1);
+    appendAll(seipBody, cfbCiphertext);
+    return writePacket(PGP_TAG_SEIP, seipBody);
+}
+// -----------------------------------------------------------------------------
+
 // One PKESK packet per entry in `recipients` (all wrapping the SAME randomly generated session
 // key), followed by one shared SEIP packet -- the multi-recipient extension of what used to be
 // buildEncryptedMessage(single RSA recipient); recipients.size()==1 with a single RSA entry
 // produces the same packet layout. The cipher controls the session-key and CFB prefix sizes.
-bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, const unsigned char* plaintext, const std::size_t plaintextSize, std::vector<unsigned char>& out)
+bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, const unsigned char* plaintext, const std::size_t plaintextSize, std::vector<unsigned char>& out, PgpDataFormat format)
 {
     try
     {
@@ -2878,8 +3151,6 @@ bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipien
         }
         CryptoPP::AutoSeededRandomPool rng;
         const std::size_t sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithmOctet);
-        const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
-        const auto prefixSize = blockSize + 2;
 
         std::vector<unsigned char> literalBody;
         literalBody.push_back('b');
@@ -2905,41 +3176,17 @@ bool buildEncryptedMessageMultiRecipient(const std::vector<PgpEncryptionRecipien
         unsigned char sessionKey[32];
         rng.GenerateBlock(sessionKey, sessionKeyLength);
 
-        unsigned char prefix[18];
-        rng.GenerateBlock(prefix, blockSize);
-        prefix[blockSize] = prefix[blockSize - 2];
-        prefix[blockSize + 1] = prefix[blockSize - 1];
-
-        std::vector<unsigned char> plainForCfb;
-        plainForCfb.insert(plainForCfb.end(), prefix, prefix + prefixSize);
-        appendAll(plainForCfb, compressedPacket);
-
-        unsigned char mdcHash[20];
+        const auto seipPacket = buildEncryptedDataPacket(compressedPacket, cipherAlgorithmOctet,
+                                                        sessionKey, sessionKeyLength, rng, format);
+        if (seipPacket.empty())
         {
-            std::vector<unsigned char> mdcPreimage = plainForCfb;
-            mdcPreimage.push_back(0xD3);
-            mdcPreimage.push_back(0x14);
-            CryptoPP::SHA1().CalculateDigest(mdcHash, mdcPreimage.data(), mdcPreimage.size());
+            return false;
         }
-        plainForCfb.push_back(0xD3);
-        plainForCfb.push_back(0x14);
-        plainForCfb.insert(plainForCfb.end(), mdcHash, mdcHash + 20);
-
-        std::vector<unsigned char> cfbCiphertext(plainForCfb.size());
-        {
-            const auto enc = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
-            enc->ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
-        }
-
-        std::vector<unsigned char> seipBody;
-        seipBody.push_back(1);
-        appendAll(seipBody, cfbCiphertext);
-        const std::vector<unsigned char> seipPacket = writePacket(PGP_TAG_SEIP, seipBody);
 
         out.clear();
         for (std::size_t i = 0; i < recipients.size(); ++i)
         {
-            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[i], sessionKey, sessionKeyLength, cipherAlgorithmOctet);
+            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[i], sessionKey, sessionKeyLength, cipherAlgorithmOctet, format);
             if (pkeskPacket.empty())
             {
                 return false;
@@ -3046,7 +3293,7 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
                                                 const unsigned char signingKeyId[8],
                                                 const unsigned char cipherAlgorithmOctet,
                                                 const unsigned char* plaintext, const std::size_t plaintextSize,
-                                                std::vector<unsigned char>& out, const PgpOwnPrimeKey* primeSigner)
+                                                std::vector<unsigned char>& out, const PgpOwnPrimeKey* primeSigner, PgpDataFormat format)
 {
     try
     {
@@ -3056,8 +3303,6 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
         }
         CryptoPP::AutoSeededRandomPool rng;
         const std::size_t sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithmOctet);
-        const auto blockSize = pgpMessageBlockSize(cipherAlgorithmOctet);
-        const auto prefixSize = blockSize + 2;
 
         const std::vector<unsigned char> documentData(plaintext, plaintext + plaintextSize);
 
@@ -3107,41 +3352,17 @@ bool buildEncryptedSignedMessageMultiRecipient( const std::vector<PgpEncryptionR
         unsigned char sessionKey[32];
         rng.GenerateBlock(sessionKey, sessionKeyLength);
 
-        unsigned char prefix[18];
-        rng.GenerateBlock(prefix, blockSize);
-        prefix[blockSize] = prefix[blockSize - 2];
-        prefix[blockSize + 1] = prefix[blockSize - 1];
-
-        std::vector<unsigned char> plainForCfb;
-        plainForCfb.insert(plainForCfb.end(), prefix, prefix + prefixSize);
-        appendAll(plainForCfb, compressedPacket);
-
-        unsigned char mdcHash[20];
+        const auto seipPacket = buildEncryptedDataPacket(compressedPacket, cipherAlgorithmOctet,
+                                                        sessionKey, sessionKeyLength, rng, format);
+        if (seipPacket.empty())
         {
-            std::vector<unsigned char> mdcPreimage = plainForCfb;
-            mdcPreimage.push_back(0xD3);
-            mdcPreimage.push_back(0x14);
-            CryptoPP::SHA1().CalculateDigest(mdcHash, mdcPreimage.data(), mdcPreimage.size());
+            return false;
         }
-        plainForCfb.push_back(0xD3);
-        plainForCfb.push_back(0x14);
-        plainForCfb.insert(plainForCfb.end(), mdcHash, mdcHash + 20);
-
-        std::vector<unsigned char> cfbCiphertext(plainForCfb.size());
-        {
-            const auto enc = makePgpMessageCfb<true>(cipherAlgorithmOctet, sessionKey, sessionKeyLength);
-            enc->ProcessData(cfbCiphertext.data(), plainForCfb.data(), plainForCfb.size());
-        }
-
-        std::vector<unsigned char> seipBody;
-        seipBody.push_back(1);
-        appendAll(seipBody, cfbCiphertext);
-        const std::vector<unsigned char> seipPacket = writePacket(PGP_TAG_SEIP, seipBody);
 
         out.clear();
         for (std::size_t i = 0; i < recipients.size(); ++i)
         {
-            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[i], sessionKey, sessionKeyLength, cipherAlgorithmOctet);
+            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[i], sessionKey, sessionKeyLength, cipherAlgorithmOctet, format);
             if (pkeskPacket.empty())
             {
                 return false;
@@ -3229,6 +3450,40 @@ bool unwrapPrimeEcdhSession(const PgpOwnPrimeKey& key, const unsigned char finge
 }
 // -----------------------------------------------------------------------------
 
+bool parsePkeskRecipient(const std::vector<unsigned char>& message, std::size_t& pos, std::size_t end,
+                         const unsigned char fingerprint[20], const unsigned char keyId[8],
+                         unsigned char& version, bool& matches, unsigned char& algorithm)
+{
+    if (pos >= end)
+    {
+        return false;
+    }
+    version = message[pos++];
+    if (version == 3 && end - pos >= 9)
+    {
+        matches = std::memcmp(message.data() + pos, keyId, 8) == 0;
+        pos += 8;
+    }
+    else if (version == 6 && end - pos >= 2)
+    {
+        const auto length = message[pos++];
+        if (length >= end - pos || (length != 0 &&
+            !((length == 21 && message[pos] == 4) || (length == 33 && message[pos] == 6))))
+        {
+            return false;
+        }
+        matches = length == 0 || (length == 21 && std::memcmp(message.data() + pos + 1, fingerprint, 20) == 0);
+        pos += length;
+    }
+    else
+    {
+        return false;
+    }
+    algorithm = message[pos++];
+    return true;
+}
+// -----------------------------------------------------------------------------
+
 bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::RSA::PrivateKey& ownRsaSubkey, const unsigned char ownX25519PrivateKey[32], const unsigned char ownSubkeyFingerprint[20], const unsigned char ownSubkeyKeyId[8], const std::vector<unsigned char>& inputMessage, std::vector<unsigned char>& outPlaintext, std::vector<unsigned char>* outSignaturePacket = nullptr, const PgpOwnPrimeKey* primeKey = nullptr)
 {
     try
@@ -3247,6 +3502,7 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
         std::size_t pos = 0;
         std::vector<unsigned char> sessionPlain;
         bool found = false;
+        unsigned char pkeskVersion = 0;
 
         while (true)
         {
@@ -3264,17 +3520,16 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
             }
 
             std::size_t p = peekPos;
-            if (message[p] != 3)
+            unsigned char version = 0;
+            unsigned char pkAlgo = 0;
+            bool keyIdMatches = false;
+            if (!parsePkeskRecipient(message, p, pkeskEnd, ownSubkeyFingerprint, ownSubkeyKeyId,
+                                     version, keyIdMatches, pkAlgo) ||
+                (pkeskVersion != 0 && pkeskVersion != version))
             {
                 return false;
             }
-            p += 1;
-            const unsigned char* thisKeyId = &message[p];
-            p += 8;
-            const unsigned char pkAlgo = message[p];
-            p += 1;
-
-            const bool keyIdMatches = (std::memcmp(thisKeyId, ownSubkeyKeyId, 8) == 0);
+            pkeskVersion = version;
             const bool algoMatches = (ownAlgorithm == PGP_KEY_ALGORITHM_RSA) ? (pkAlgo == PGP_ALGO_RSA) : (pkAlgo == PGP_ALGO_ECDH);
 
             if (!found && keyIdMatches && algoMatches)
@@ -3355,6 +3610,27 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
         {
             return false;
         }
+        unsigned char seipTag = 0;
+        std::size_t seipBodyLength = 0;
+        if (!readPacketHeader(message, pos, seipTag, seipBodyLength) || seipBodyLength > message.size() - pos)
+        {
+            return false;
+        }
+
+        const bool seipdV2 = seipTag == PGP_TAG_SEIP && pos < message.size() && message[pos] == 2;
+        if (seipdV2 != (pkeskVersion == 6))
+        {
+            return false;
+        }
+        if (seipdV2)
+        {
+            if (message.size() - pos < PGP_SEIPD_V2_HEADER_SIZE || seipBodyLength < PGP_SEIPD_V2_HEADER_SIZE)
+            {
+                return false;
+            }
+            sessionPlain.insert(sessionPlain.begin(), message[pos + 1]);
+        }
+
         const auto cipherAlgorithm = sessionPlain[0];
         const auto sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithm);
         if (sessionKeyLength == 0 || sessionPlain.size() != 1 + sessionKeyLength + 2)
@@ -3375,38 +3651,52 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
             return false;
         }
 
-        unsigned char seipTag = 0;
-        std::size_t seipBodyLength = 0;
-        if (!readPacketHeader(message, pos, seipTag, seipBodyLength) || seipTag != PGP_TAG_SEIP)
+        std::vector<unsigned char> plainForCfb;
+        std::size_t mdcTagOffset = 0;
+        std::size_t innerStart = 0;
+        if (seipdV2 || seipTag == PGP_TAG_AEAD)
         {
-            return false;
+            if ((!seipdV2 && (seipBodyLength == 0 || message[pos] != 1)) ||
+                !decryptOcbPacket(message.data() + pos, seipBodyLength, cipherAlgorithm, sessionKey, plainForCfb))
+            {
+                return false;
+            }
+            mdcTagOffset = plainForCfb.size();
         }
-        if (pos + seipBodyLength > message.size() || seipBodyLength < 1 || message[pos] != 1)
+        else if (seipTag == PGP_TAG_SEIP)
         {
-            return false;
-        }
-        const unsigned char* encStart = &message[pos + 1];
-        const std::size_t encLength = seipBodyLength - 1;
+            innerStart = prefixSize;
+            if (seipBodyLength < 1 || message[pos] != 1)
+            {
+                return false;
+            }
+            const unsigned char* encStart = &message[pos + 1];
+            const std::size_t encLength = seipBodyLength - 1;
 
-        std::vector<unsigned char> plainForCfb(encLength);
-        {
-            const auto dec = makePgpMessageCfb<false>(cipherAlgorithm, sessionKey.data(), sessionKey.size());
-            dec->ProcessData(plainForCfb.data(), encStart, encLength);
-        }
+            plainForCfb.resize(encLength);
+            {
+                const auto dec = makePgpMessageCfb<false>(cipherAlgorithm, sessionKey.data(), sessionKey.size());
+                dec->ProcessData(plainForCfb.data(), encStart, encLength);
+            }
 
-        if (plainForCfb.size() < prefixSize + 2 + 20)
-        {
-            return false;
+            if (plainForCfb.size() < prefixSize + 2 + 20)
+            {
+                return false;
+            }
+            const std::size_t mdcHashOffset = plainForCfb.size() - 20;
+            mdcTagOffset = mdcHashOffset - 2;
+            if (plainForCfb[mdcTagOffset] != 0xD3 || plainForCfb[mdcTagOffset + 1] != 0x14)
+            {
+                return false;
+            }
+            unsigned char computedMdc[20];
+            CryptoPP::SHA1().CalculateDigest(computedMdc, plainForCfb.data(), mdcHashOffset);
+            if (std::memcmp(computedMdc, &plainForCfb[mdcHashOffset], 20) != 0)
+            {
+                return false;
+            }
         }
-        const std::size_t mdcHashOffset = plainForCfb.size() - 20;
-        const std::size_t mdcTagOffset = mdcHashOffset - 2;
-        if (plainForCfb[mdcTagOffset] != 0xD3 || plainForCfb[mdcTagOffset + 1] != 0x14)
-        {
-            return false;
-        }
-        unsigned char computedMdc[20];
-        CryptoPP::SHA1().CalculateDigest(computedMdc, plainForCfb.data(), mdcHashOffset);
-        if (std::memcmp(computedMdc, &plainForCfb[mdcHashOffset], 20) != 0)
+        else
         {
             return false;
         }
@@ -3418,10 +3708,10 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
         // trailer excluded); when nothing needs splicing the decrypted buffer is parsed in place as
         // before.
         std::vector<unsigned char> reassembledInner;
-        const bool innerReassembled = reassemblePartialBodyLengthRange(plainForCfb, prefixSize, mdcTagOffset, reassembledInner);
+        const bool innerReassembled = reassemblePartialBodyLengthRange(plainForCfb, innerStart, mdcTagOffset, reassembledInner);
         const std::vector<unsigned char>& innerData = innerReassembled ? reassembledInner : plainForCfb;
 
-        std::size_t innerPos = innerReassembled ? 0 : prefixSize;
+        std::size_t innerPos = innerReassembled ? 0 : innerStart;
         const std::size_t innerEnd = innerReassembled ? reassembledInner.size() : mdcTagOffset;
         unsigned char innerTag = 0;
         std::size_t innerLength = 0;
@@ -3566,7 +3856,85 @@ bool parseAndDecryptMessage(const PgpKeyAlgorithm ownAlgorithm, const CryptoPP::
 // upfront; DecryptFile writes to a temp file and only keeps it if the trailing MDC check passes).
 // ================================================================================================
 
-int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, HANDLE inputFileHandle, const unsigned long long fileSize, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData)
+int encryptOcbFileBody(HANDLE input, unsigned long long inputSize, HANDLE output,
+                       const std::vector<unsigned char>& prefix, unsigned char cipherId,
+                       const unsigned char* key, CryptoPP::AutoSeededRandomPool& rng,
+                       ProgressCallback onProgress, void* userData, PgpDataFormat format)
+{
+    constexpr unsigned char chunkExponent = 10;
+    constexpr std::size_t chunkSize = std::size_t{1} << (chunkExponent + 6);
+    const auto* cipher = ocbCipher(cipherId);
+    std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> context(
+        EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+    if (!cipher || !context)
+    {
+        return UNEXPECTED_ERROR;
+    }
+    if (inputSize > UINT32_MAX)
+    {
+        return INVALID_ARGUMENT;
+    }
+    const auto total = inputSize + prefix.size();
+    const auto chunks = (total + chunkSize - 1) / chunkSize;
+    const bool seipdV2 = format == PgpDataFormat::SeipdV2;
+    const auto version = static_cast<unsigned char>(seipdV2 ? 2 : 1);
+    const auto headerSize = ocbHeaderSize(version);
+    const auto packetSize = headerSize + total + (chunks + 1) * PGP_OCB_TAG_SIZE;
+    if (packetSize > UINT32_MAX)
+    {
+        return INVALID_ARGUMENT;
+    }
+    std::vector<unsigned char> packetHeader{static_cast<unsigned char>(seipdV2 ? 0xD2 : 0xD4)};
+    appendNewFormatLength(packetHeader, static_cast<std::size_t>(packetSize));
+    std::array<unsigned char, PGP_SEIPD_V2_HEADER_SIZE> header{version, cipherId, 2, chunkExponent};
+    rng.GenerateBlock(header.data() + 4, headerSize - 4);
+    const OcbPacketKey packetKey(header.data(), key);
+    if (!writeFileExact(output, packetHeader.data(), static_cast<DWORD>(packetHeader.size())) ||
+        !writeFileExact(output, header.data(), static_cast<DWORD>(headerSize)))
+    {
+        return FILE_IO_ERROR;
+    }
+
+    std::vector<unsigned char> plain(chunkSize);
+    std::vector<unsigned char> encrypted(chunkSize + PGP_OCB_TAG_SIZE);
+    std::copy(prefix.begin(), prefix.end(), plain.begin());
+    std::size_t prefixRemaining = prefix.size();
+    unsigned long long processed = 0;
+    for (std::uint64_t index = 0; index < chunks; ++index)
+    {
+        const auto count = static_cast<DWORD>(std::min<unsigned long long>(inputSize - processed, chunkSize - prefixRemaining));
+        if (count != 0 && !readFileExact(input, plain.data() + prefixRemaining, count))
+        {
+            return FILE_IO_ERROR;
+        }
+        const auto length = prefixRemaining + count;
+        if (!processOcbChunk(context.get(), cipher, true, header.data(), packetKey, index, 0,
+                             false, plain.data(), length, encrypted.data()))
+        {
+            return UNEXPECTED_ERROR;
+        }
+        if (!writeFileExact(output, encrypted.data(), static_cast<DWORD>(length + PGP_OCB_TAG_SIZE)))
+        {
+            return FILE_IO_ERROR;
+        }
+        prefixRemaining = 0;
+        processed += count;
+        if (onProgress && inputSize != 0 &&
+            !onProgress(processed, inputSize, static_cast<double>(processed) * 100.0 / inputSize, userData))
+        {
+            return OPERATION_CANCELLED;
+        }
+    }
+    if (!processOcbChunk(context.get(), cipher, true, header.data(), packetKey, chunks, total,
+                         true, nullptr, 0, encrypted.data()))
+    {
+        return UNEXPECTED_ERROR;
+    }
+    return writeFileExact(output, encrypted.data(), PGP_OCB_TAG_SIZE) ? NO_ERROR : FILE_IO_ERROR;
+}
+// -----------------------------------------------------------------------------
+
+int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, HANDLE inputFileHandle, const unsigned long long fileSize, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData, PgpDataFormat format)
 {
     try
     {
@@ -3583,7 +3951,7 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
         rng.GenerateBlock(sessionKey, sessionKeyLength);
         for (std::size_t r = 0; r < recipients.size(); ++r)
         {
-            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[r], sessionKey, sessionKeyLength, cipherAlgorithmOctet);
+            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[r], sessionKey, sessionKeyLength, cipherAlgorithmOctet, format);
             if (pkeskPacket.empty())
             {
                 return UNEXPECTED_ERROR;
@@ -3605,6 +3973,13 @@ int encryptFileStreaming(const std::vector<PgpEncryptionRecipient>& recipients, 
         literalPrefix.push_back('b');
         literalPrefix.push_back(0);
         appendBigEndian32(literalPrefix, 0);
+
+        if (format != PgpDataFormat::SeipdV1)
+        {
+            appendAll(literalHeader, literalPrefix);
+            return encryptOcbFileBody(inputFileHandle, fileSize, outputFileHandle, literalHeader,
+                                      cipherAlgorithmOctet, sessionKey, rng, onProgress, progressUserData, format);
+        }
 
         const std::size_t innerContentLength = literalHeader.size() + literalBodyLength;
         const std::size_t plainForCfbLength = prefixSize + innerContentLength + 2 + 20;
@@ -3859,7 +4234,7 @@ int compressLiteralToTempFile(HANDLE inputFileHandle, const unsigned long long f
 // long -- produced by compressLiteralToTempFile above) instead of wrapping the Literal Data packet
 // directly. compressedSize is exact by the time this runs, so -- exactly like encryptFileStreaming
 // -- every packet length here is still fully known before a single output byte is written.
-int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, const std::wstring& tempFilePath, const unsigned long long compressedSize, const unsigned char compressionAlgorithmOctet, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData)
+int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& recipients, const unsigned char cipherAlgorithmOctet, const std::wstring& tempFilePath, const unsigned long long compressedSize, const unsigned char compressionAlgorithmOctet, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData, PgpDataFormat format)
 {
     try
     {
@@ -3876,7 +4251,7 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
         rng.GenerateBlock(sessionKey, sessionKeyLength);
         for (std::size_t r = 0; r < recipients.size(); ++r)
         {
-            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[r], sessionKey, sessionKeyLength, cipherAlgorithmOctet);
+            const std::vector<unsigned char> pkeskPacket = buildPkeskPacketForRecipient(recipients[r], sessionKey, sessionKeyLength, cipherAlgorithmOctet, format);
             if (pkeskPacket.empty())
             {
                 return UNEXPECTED_ERROR;
@@ -3891,6 +4266,20 @@ int encryptFileStreamingCompressed(const std::vector<PgpEncryptionRecipient>& re
         std::vector<unsigned char> compressedHeader;
         compressedHeader.push_back(static_cast<unsigned char>(0xC0 | PGP_TAG_COMPRESSED_DATA));
         appendNewFormatLength(compressedHeader, compressedBodyLength);
+
+        if (format != PgpDataFormat::SeipdV1)
+        {
+            const HANDLE input = CreateFileW(tempFilePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (input == INVALID_HANDLE_VALUE)
+            {
+                return FILE_IO_ERROR;
+            }
+            std::unique_ptr<void, decltype(&CloseHandle)> inputHandle(input, &CloseHandle);
+            compressedHeader.push_back(compressionAlgorithmOctet);
+            return encryptOcbFileBody(input, compressedSize, outputFileHandle, compressedHeader,
+                                      cipherAlgorithmOctet, sessionKey, rng, onProgress, progressUserData, format);
+        }
 
         const std::size_t innerContentLength = compressedHeader.size() + compressedBodyLength;
         const std::size_t plainForCfbLength = prefixSize + innerContentLength + 2 + 20;
@@ -4327,6 +4716,7 @@ int verifyFileStreaming(const CryptoPP::RSA::PublicKey& verifyingKey, HANDLE inp
 struct DecryptFileHeader
 {
     bool ok;
+    std::array<unsigned char, PGP_SEIPD_V2_HEADER_SIZE> ocbHeader{};
     unsigned char cipherAlgorithm = 0;
     std::vector<unsigned char> sessionKey;
     std::size_t encLength;
@@ -4439,6 +4829,7 @@ DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyA
         std::size_t pos = 0;
         std::vector<unsigned char> sessionPlain;
         bool found = false;
+        unsigned char pkeskVersion = 0;
         while (true)
         {
             std::size_t peekPos = pos;
@@ -4451,24 +4842,18 @@ DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyA
             const std::size_t pkeskEnd = peekPos + bodyLength;
 
             std::size_t p = peekPos;
-            if (p >= pkeskEnd || buf[p] != 3)
+            unsigned char version = 0;
+            unsigned char pkAlgo = 0;
+            bool keyIdMatches = false;
+            if (!parsePkeskRecipient(buf, p, pkeskEnd, ownSubkeyFingerprint, ownSubkeyKeyId,
+                                     version, keyIdMatches, pkAlgo) ||
+                (pkeskVersion != 0 && pkeskVersion != version))
             {
-                pos = pkeskEnd;
-                continue;
+                return result;
             }
-            p += 1;
-            if (p + 9 > pkeskEnd)
-            {
-                pos = pkeskEnd;
-                continue;
-            }
-            const unsigned char thisKeyId[8] = { buf[p], buf[p+1], buf[p+2], buf[p+3], buf[p+4], buf[p+5], buf[p+6], buf[p+7] };
-            p += 8;
-            const unsigned char pkAlgo = buf[p];
-            p += 1;
-
+            pkeskVersion = version;
             const bool algorithmMatches = ownAlgorithm == PGP_KEY_ALGORITHM_RSA ? pkAlgo == PGP_ALGO_RSA : pkAlgo == PGP_ALGO_ECDH;
-            if (!algorithmMatches || std::memcmp(thisKeyId, ownSubkeyKeyId, 8) != 0)
+            if (found || !algorithmMatches || !keyIdMatches)
             {
                 pos = pkeskEnd;
                 continue;
@@ -4547,6 +4932,27 @@ DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyA
             return result;
         }
 
+        unsigned char seipTag = 0;
+        std::size_t seipBodyLength = 0;
+        bool seipPartial = false;
+        if (!readPacketHeader(buf, pos, seipTag, seipBodyLength, static_cast<std::size_t>(-1), &seipPartial))
+        {
+            return result;
+        }
+        const bool seipdV2 = seipTag == PGP_TAG_SEIP && pos < buf.size() && buf[pos] == 2;
+        if (seipdV2 != (pkeskVersion == 6))
+        {
+            return result;
+        }
+        if (seipdV2)
+        {
+            if (buf.size() - pos < PGP_SEIPD_V2_HEADER_SIZE || seipBodyLength < PGP_SEIPD_V2_HEADER_SIZE)
+            {
+                return result;
+            }
+            sessionPlain.insert(sessionPlain.begin(), buf[pos + 1]);
+        }
+
         const auto cipherAlgorithm = sessionPlain[0];
         const auto sessionKeyLength = pgpSymmetricSessionKeyLength(cipherAlgorithm);
         if (sessionKeyLength == 0 || sessionPlain.size() != 1 + sessionKeyLength + 2)
@@ -4567,10 +4973,38 @@ DecryptFileHeader parseEncryptedFileHeader(HANDLE inputFileHandle, const PgpKeyA
             return result;
         }
 
-        unsigned char seipTag = 0;
-        std::size_t seipBodyLength = 0;
-        bool seipPartial = false;
-        if (!readPacketHeader(buf, pos, seipTag, seipBodyLength, static_cast<std::size_t>(-1), &seipPartial) || seipTag != PGP_TAG_SEIP)
+        if (seipdV2 || seipTag == PGP_TAG_AEAD)
+        {
+            const auto version = seipdV2 ? 2 : 1;
+            const auto headerSize = ocbHeaderSize(static_cast<unsigned char>(version));
+            if (!ocbCipher(cipherAlgorithm) || seipBodyLength < headerSize ||
+                buf.size() - pos < headerSize || buf[pos] != version ||
+                buf[pos + 1] != cipherAlgorithm || buf[pos + 2] != 2 || buf[pos + 3] > 16)
+            {
+                return result;
+            }
+            unsigned long long length = seipBodyLength;
+            if ((seipPartial && !scanPartialBodyTotalLength(inputFileHandle, pos, seipBodyLength, length)) ||
+                length <= headerSize + 2 * PGP_OCB_TAG_SIZE || length > SIZE_MAX)
+            {
+                return result;
+            }
+            LARGE_INTEGER beginning{};
+            beginning.QuadPart = pos + headerSize;
+            if (!SetFilePointerEx(inputFileHandle, beginning, nullptr, FILE_BEGIN))
+            {
+                return result;
+            }
+            std::copy_n(buf.data() + pos, headerSize, result.ocbHeader.begin());
+            result.encLength = static_cast<std::size_t>(length) - headerSize;
+            result.seipPartial = seipPartial;
+            result.seipChunkRemaining = seipBodyLength - headerSize;
+            result.seipFinalChunk = !seipPartial;
+            result.sessionKey = std::move(sessionKey);
+            result.ok = true;
+            return result;
+        }
+        if (seipTag != PGP_TAG_SEIP)
         {
             return result;
         }
@@ -5214,12 +5648,16 @@ bool bzip2DecompressBuffer(const std::vector<unsigned char>& input, std::vector<
 // body-length framing on the INNER packet (which GnuPG applies to the Literal Data packet when its
 // own input size is unknown) is handled separately, further down, since those chunk headers are
 // inside the encrypted -- and possibly compressed -- data rather than in the file's clear framing.
-int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned char>& leftoverCipher, const std::size_t encLength, const bool seipPartial, const std::size_t seipChunkRemaining, const bool seipFinalChunk, unsigned char cipherAlgorithm, const unsigned char* sessionKey, const std::size_t sessionKeyLength, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData)
+int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned char>& leftoverCipher, const std::size_t encLength, const bool seipPartial, const std::size_t seipChunkRemaining, const bool seipFinalChunk, unsigned char cipherAlgorithm, const unsigned char* sessionKey, const std::size_t sessionKeyLength, HANDLE outputFileHandle, ProgressCallback onProgress, void* progressUserData,
+                             const std::array<unsigned char, PGP_SEIPD_V2_HEADER_SIZE>& ocbHeader)
 {
     try
     {
-        const auto prefixSize = pgpMessageBlockSize(cipherAlgorithm) + 2;
-        if (encLength < prefixSize + 6 + 22 || leftoverCipher.size() > encLength)
+        const bool useOcb = ocbHeader[0] != 0;
+        const OcbPacketKey packetKey(ocbHeader.data(), sessionKey);
+        const auto prefixSize = useOcb ? 0 : pgpMessageBlockSize(cipherAlgorithm) + 2;
+        const std::size_t trailer = useOcb ? 0 : 22;
+        if (encLength < prefixSize + 6 + (useOcb ? 2 * PGP_OCB_TAG_SIZE : trailer) || leftoverCipher.size() > encLength)
         {
             return INVALID_DATA;
         }
@@ -5227,10 +5665,28 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         std::size_t cipherChunkRemaining = seipChunkRemaining;
         bool cipherFinalChunk = seipFinalChunk;
 
-        const auto cfb = makePgpMessageCfb<false>(cipherAlgorithm, sessionKey, sessionKeyLength);
+        const auto cfb = useOcb ? nullptr : makePgpMessageCfb<false>(cipherAlgorithm, sessionKey, sessionKeyLength);
+        const auto* cipher = useOcb ? ocbCipher(cipherAlgorithm) : nullptr;
+        std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> ocb(
+            useOcb ? EVP_CIPHER_CTX_new() : nullptr, EVP_CIPHER_CTX_free);
+        if (useOcb && !ocb)
+        {
+            return UNEXPECTED_ERROR;
+        }
+        const std::size_t chunkSize = useOcb ? std::size_t{1} << (ocbHeader[3] + 6) : 0;
+        const std::size_t fullChunk = chunkSize + PGP_OCB_TAG_SIZE;
+        const std::size_t taggedSize = useOcb ? encLength - PGP_OCB_TAG_SIZE : 0;
+        const std::size_t lastChunk = taggedSize % fullChunk;
+        if (lastChunk != 0 && lastChunk <= PGP_OCB_TAG_SIZE)
+        {
+            return INVALID_DATA;
+        }
+        const std::size_t innerLimit = useOcb ?
+            taggedSize - (taggedSize / fullChunk + (lastChunk != 0)) * PGP_OCB_TAG_SIZE : encLength - trailer;
+        std::uint64_t index = 0;
         CryptoPP::SHA1 mdc;
 
-        const std::size_t mdcHashOffset = encLength - 20;
+        const std::size_t mdcHashOffset = useOcb ? 0 : encLength - 20;
         std::size_t cipherRemaining = encLength - leftoverCipher.size();
         std::size_t streamPos = 0;
 
@@ -5243,63 +5699,103 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
 
         std::vector<unsigned char> cipherReadBuf(PGP_FILE_CHUNK_SIZE);
 
-        // Decrypts more ciphertext from the file (tracked by cipherRemaining) into `pending`
-        // until at least minBytes unconsumed decrypted bytes are available, or the SEIP body
-        // runs out first (a malformed/truncated file).
+        auto readCipher = [&](unsigned char* destination, std::size_t capacity, DWORD& bytesRead)
+        {
+            if (cipherRemaining == 0)
+            {
+                return false;
+            }
+            std::size_t readCeiling = std::min(cipherRemaining, capacity);
+            if (seipPartial)
+            {
+                // Step over every chunk length header the read position has reached before
+                // taking any more ciphertext, and never read past the current chunk's end.
+                while (cipherChunkRemaining == 0)
+                {
+                    if (cipherFinalChunk)
+                    {
+                        return false;
+                    }
+                    unsigned char chunkHeader[5] = { 0, 0, 0, 0, 0 };
+                    if (!readFileExact(inputFileHandle, chunkHeader, 1))
+                    {
+                        return false;
+                    }
+                    const std::size_t chunkHeaderSize = newFormatBodyLengthHeaderSize(chunkHeader[0]);
+                    if (chunkHeaderSize > 1 && !readFileExact(inputFileHandle, chunkHeader + 1, static_cast<DWORD>(chunkHeaderSize - 1)))
+                    {
+                        return false;
+                    }
+                    std::size_t decodedHeaderSize = 0;
+                    std::size_t chunkLength = 0;
+                    bool isPartial = false;
+                    if (!decodeNewFormatBodyLength(chunkHeader, chunkHeaderSize, decodedHeaderSize, chunkLength, isPartial))
+                    {
+                        return false;
+                    }
+                    cipherChunkRemaining = chunkLength;
+                    cipherFinalChunk = !isPartial;
+                }
+                if (readCeiling > cipherChunkRemaining)
+                {
+                    readCeiling = cipherChunkRemaining;
+                }
+            }
+            const DWORD toRead = static_cast<DWORD>(readCeiling);
+            if (!ReadFile(inputFileHandle, destination, toRead, &bytesRead, nullptr) || bytesRead == 0)
+            {
+                return false;
+            }
+            cipherRemaining -= bytesRead;
+            if (seipPartial)
+            {
+                cipherChunkRemaining -= bytesRead;
+            }
+            return true;
+        };
+        auto readCipherExact = [&](unsigned char* destination, std::size_t count)
+        {
+            while (count > 0)
+            {
+                DWORD read = 0;
+                if (!readCipher(destination, count, read))
+                {
+                    return false;
+                }
+                destination += read;
+                count -= read;
+            }
+            return true;
+        };
+
         auto ensurePending = [&](std::size_t minBytes) -> bool
         {
             while (pending.size() - pendingPos < minBytes)
             {
-                if (cipherRemaining == 0)
+                if (useOcb)
                 {
-                    return false;
-                }
-                std::size_t readCeiling = cipherRemaining;
-                if (seipPartial)
-                {
-                    // Step over every chunk length header the read position has reached before
-                    // taking any more ciphertext, and never read past the current chunk's end.
-                    while (cipherChunkRemaining == 0)
+                    if (cipherRemaining <= 2 * PGP_OCB_TAG_SIZE)
                     {
-                        if (cipherFinalChunk)
-                        {
-                            return false;
-                        }
-                        unsigned char chunkHeader[5] = { 0, 0, 0, 0, 0 };
-                        if (!readFileExact(inputFileHandle, chunkHeader, 1))
-                        {
-                            return false;
-                        }
-                        const std::size_t chunkHeaderSize = newFormatBodyLengthHeaderSize(chunkHeader[0]);
-                        if (chunkHeaderSize > 1 && !readFileExact(inputFileHandle, chunkHeader + 1, static_cast<DWORD>(chunkHeaderSize - 1)))
-                        {
-                            return false;
-                        }
-                        std::size_t decodedHeaderSize = 0;
-                        std::size_t chunkLength = 0;
-                        bool isPartial = false;
-                        if (!decodeNewFormatBodyLength(chunkHeader, chunkHeaderSize, decodedHeaderSize, chunkLength, isPartial))
-                        {
-                            return false;
-                        }
-                        cipherChunkRemaining = chunkLength;
-                        cipherFinalChunk = !isPartial;
+                        return false;
                     }
-                    if (readCeiling > cipherChunkRemaining)
+                    const auto length = std::min(chunkSize, cipherRemaining - 2 * PGP_OCB_TAG_SIZE);
+                    cipherReadBuf.resize(length + PGP_OCB_TAG_SIZE);
+                    const auto oldSize = pending.size();
+                    pending.resize(oldSize + length + PGP_OCB_TAG_SIZE);
+                    if (!readCipherExact(cipherReadBuf.data(), cipherReadBuf.size()) ||
+                        !processOcbChunk(ocb.get(), cipher, false, ocbHeader.data(), packetKey,
+                                         index++, 0, false, cipherReadBuf.data(), length,
+                                         pending.data() + oldSize))
                     {
-                        readCeiling = cipherChunkRemaining;
+                        return false;
                     }
+                    pending.resize(oldSize + length);
+                    continue;
                 }
-                const DWORD toRead = static_cast<DWORD>((readCeiling < cipherReadBuf.size()) ? readCeiling : cipherReadBuf.size());
                 DWORD bytesRead = 0;
-                if (!ReadFile(inputFileHandle, cipherReadBuf.data(), toRead, &bytesRead, nullptr) || bytesRead == 0)
+                if (!readCipher(cipherReadBuf.data(), cipherReadBuf.size(), bytesRead))
                 {
                     return false;
-                }
-                cipherRemaining -= bytesRead;
-                if (seipPartial)
-                {
-                    cipherChunkRemaining -= bytesRead;
                 }
                 const std::size_t oldSize = pending.size();
                 pending.resize(oldSize + bytesRead);
@@ -5337,11 +5833,12 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         bool innerPartial = false;
         for (std::size_t probeSize = 8; probeSize <= 512 && !innerHeaderParsed; probeSize += 8)
         {
-            if (!ensurePending(probeSize))
+            const auto probeLength = useOcb ? std::min(probeSize, innerLimit) : probeSize;
+            if (!ensurePending(probeLength))
             {
                 break;
             }
-            const std::vector<unsigned char> probeBuf(pending.begin() + pendingPos, pending.begin() + pendingPos + probeSize);
+            const std::vector<unsigned char> probeBuf(pending.begin() + pendingPos, pending.begin() + pendingPos + probeLength);
             std::size_t probePos = 0;
             if (readPacketHeader(probeBuf, probePos, innerTag, innerBodyLength, static_cast<std::size_t>(-1), &innerPartial))
             {
@@ -5362,11 +5859,11 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         }
         if (innerIndeterminate)
         {
-            if (streamPos > encLength - 22)
+            if (streamPos > innerLimit)
             {
                 return INVALID_DATA;
             }
-            innerBodyLength = encLength - 22 - streamPos;
+            innerBodyLength = innerLimit - streamPos;
         }
 
         // Partial-body-length framing on the inner packet: innerBodyLength above is only its FIRST
@@ -5426,7 +5923,11 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
         if (innerTag == PGP_TAG_COMPRESSED_DATA || uncompressedSigned)
         {
             unsigned char algorithm = 0;
-            std::size_t compressedRemaining = mdcHashOffset - streamPos - 2;
+            if (streamPos > innerLimit)
+            {
+                return INVALID_DATA;
+            }
+            std::size_t compressedRemaining = innerLimit - streamPos;
             if (uncompressedSigned)
             {
                 // Feed the entire uncompressed packet sequence, including the first header.
@@ -5874,6 +6375,54 @@ int decryptSeipBodyStreaming(HANDLE inputFileHandle, const std::vector<unsigned 
             return NOT_IMPLEMENTED;
         }
 
+        if (useOcb)
+        {
+            while (ocbHeader[0] == 2 && streamPos < innerLimit)
+            {
+                const auto probe = std::min<std::size_t>(6, innerLimit - streamPos);
+                if (!ensurePending(probe))
+                {
+                    return INVALID_DATA;
+                }
+                const std::vector<unsigned char> header(pending.begin() + pendingPos,
+                                                        pending.begin() + pendingPos + probe);
+                unsigned char tag = 0;
+                std::size_t headerLength = 0;
+                std::size_t paddingLength = 0;
+                if (!readPacketHeader(header, headerLength, tag, paddingLength, innerLimit - streamPos) ||
+                    tag != PGP_TAG_PADDING || paddingLength > innerLimit - streamPos - headerLength)
+                {
+                    return INVALID_DATA;
+                }
+                consumeForHash(headerLength);
+                while (paddingLength > 0)
+                {
+                    const auto count = std::min<std::size_t>(paddingLength, PGP_FILE_CHUNK_SIZE);
+                    if (!ensurePending(count))
+                    {
+                        return INVALID_DATA;
+                    }
+                    consumeForHash(count);
+                    paddingLength -= count;
+                    if (pendingPos > PGP_FILE_CHUNK_SIZE)
+                    {
+                        pending.erase(pending.begin(), pending.begin() + pendingPos);
+                        pendingPos = 0;
+                    }
+                }
+            }
+            std::array<unsigned char, PGP_OCB_TAG_SIZE> finalTag{};
+            std::array<unsigned char, PGP_OCB_TAG_SIZE> scratch{};
+            if (streamPos != innerLimit || cipherRemaining != finalTag.size() ||
+                !readCipherExact(finalTag.data(), finalTag.size()) ||
+                !processOcbChunk(ocb.get(), cipher, false, ocbHeader.data(), packetKey, index,
+                                 innerLimit, true, finalTag.data(), 0, scratch.data()))
+            {
+                return INVALID_DATA;
+            }
+            return NO_ERROR;
+        }
+
         if (!ensurePending(22))
         {
             return INVALID_DATA;
@@ -6139,6 +6688,7 @@ PgpEncryptionRecipient makeSubkeyRecipient(const PgpPeerSubkey& subkey)
     {
         recipient.rsaPublicKey = subkey.rsaKey;
         std::memcpy(recipient.rsaKeyId, subkey.keyId, 8);
+        std::memcpy(recipient.rsaFingerprint, subkey.fingerprint, 20);
     }
     else
     {
@@ -6989,14 +7539,15 @@ void inspectPacketSequence(const std::vector<unsigned char>& data, const std::si
             if (tag == PGP_TAG_PKESK)
             {
                 out.hasPkesk = true;
-                // v3 PKESK (RFC 4880 section 5.1, the only version any producer writes today):
-                // version octet, 8-octet recipient Key ID, public-key algorithm, then the
-                // algorithm-specific session-key material this inspector never touches. A v6
-                // PKESK identifies its recipient by fingerprint instead and is deliberately not
-                // decoded here -- the packet is still counted as public-key encrypted.
                 if (bodyLength >= 10 && data[bodyBegin] == 3)
                 {
-                    out.recipientKeyIds.push_back(std::vector<unsigned char>(data.begin() + bodyBegin + 1, data.begin() + bodyBegin + 9));
+                    out.recipientKeyIds.emplace_back(data.begin() + bodyBegin + 1, data.begin() + bodyBegin + 9);
+                }
+                else if (bodyLength >= 24 && data[bodyBegin] == 6 &&
+                         data[bodyBegin + 1] == 21 && data[bodyBegin + 2] == 4)
+                {
+                    // The low eight octets of a v4 key fingerprint are its Key ID.
+                    out.recipientKeyIds.emplace_back(data.begin() + bodyBegin + 15, data.begin() + bodyBegin + 23);
                 }
             }
             else if (tag == PGP_TAG_SKESK)
@@ -8810,8 +9361,8 @@ int CPgpEngine::ImportPeerPublicKey(const unsigned char* keyBlockBuffer, const i
         else
         {
             std::memcpy(impl_->peerX25519PublicKey, parsed.subkeyX25519Key, 32);
-            std::memcpy(impl_->peerSubkeyFingerprint, parsed.subkeyFingerprint, 20);
         }
+        std::memcpy(impl_->peerSubkeyFingerprint, parsed.subkeyFingerprint, 20);
         std::memcpy(impl_->peerSubkeyKeyId, parsed.subkeyKeyId, 8);
 
         impl_->peerUserIds = parsed.userIds;
@@ -8969,6 +9520,7 @@ int CPgpEngine::ImportAdditionalRecipientPublicKey(const unsigned char* keyBlock
         {
             recipient.rsaPublicKey = parsed.subkeyRsaKey;
             std::memcpy(recipient.rsaKeyId, parsed.subkeyKeyId, 8);
+            std::memcpy(recipient.rsaFingerprint, parsed.subkeyFingerprint, 20);
         }
         else
         {
@@ -10747,6 +11299,10 @@ int CPgpEngine::SetSymmetricCipherPreference(const PgpSymmetricAlgorithm algorit
         {
             return INVALID_ARGUMENT;
         }
+        if (impl_->dataFormat != PgpDataFormat::SeipdV1 && !ocbCipher(static_cast<unsigned char>(algorithm)))
+        {
+            return INVALID_ARGUMENT;
+        }
         impl_->symmetricCipherPreference = algorithm;
         return NO_ERROR;
     }
@@ -10770,6 +11326,28 @@ PgpSymmetricAlgorithm CPgpEngine::GetSymmetricCipherPreference(void) const
 }
 // -----------------------------------------------------------------------------
 
+int CPgpEngine::SetAeadEnabled(bool enabled)
+{
+    if (!impl_ || (enabled && !ocbCipher(static_cast<unsigned char>(impl_->symmetricCipherPreference))))
+    {
+        return INVALID_ARGUMENT;
+    }
+    impl_->dataFormat = enabled ? PgpDataFormat::LibrePgpOcb : PgpDataFormat::SeipdV1;
+    return NO_ERROR;
+}
+// -----------------------------------------------------------------------------
+
+int CPgpEngine::SetSeipdV2Enabled(bool enabled)
+{
+    if (!impl_ || (enabled && !ocbCipher(static_cast<unsigned char>(impl_->symmetricCipherPreference))))
+    {
+        return INVALID_ARGUMENT;
+    }
+    impl_->dataFormat = enabled ? PgpDataFormat::SeipdV2 : PgpDataFormat::SeipdV1;
+    return NO_ERROR;
+}
+// -----------------------------------------------------------------------------
+
 int CPgpEngine::EncryptBuffer(const unsigned char* inputBuffer, const int inputBufferSize, const int outputBufferCapacity, unsigned char* outputBuffer, int* outputBufferSize)
 {
     try
@@ -10788,6 +11366,7 @@ int CPgpEngine::EncryptBuffer(const unsigned char* inputBuffer, const int inputB
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
                 std::memcpy(primary.rsaKeyId, impl_->peerSubkeyKeyId, 8);
+                std::memcpy(primary.rsaFingerprint, impl_->peerSubkeyFingerprint, 20);
             }
             else
             {
@@ -10804,7 +11383,7 @@ int CPgpEngine::EncryptBuffer(const unsigned char* inputBuffer, const int inputB
         }
 
         std::vector<unsigned char> message;
-        if (!buildEncryptedMessageMultiRecipient(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBuffer, static_cast<std::size_t>(inputBufferSize), message))
+        if (!buildEncryptedMessageMultiRecipient(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBuffer, static_cast<std::size_t>(inputBufferSize), message, impl_->dataFormat))
         {
             return UNEXPECTED_ERROR;
         }
@@ -10854,6 +11433,7 @@ int CPgpEngine::EncryptStringArmored(const char* inputString, const int inputStr
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
                 std::memcpy(primary.rsaKeyId, impl_->peerSubkeyKeyId, 8);
+                std::memcpy(primary.rsaFingerprint, impl_->peerSubkeyFingerprint, 20);
             }
             else
             {
@@ -10871,12 +11451,12 @@ int CPgpEngine::EncryptStringArmored(const char* inputString, const int inputStr
 
         const unsigned char* inputBytes = reinterpret_cast<const unsigned char*>(inputString);
         std::vector<unsigned char> message;
-        if (!buildEncryptedMessageMultiRecipient(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBytes, static_cast<std::size_t>(inputStringSize), message))
+        if (!buildEncryptedMessageMultiRecipient(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBytes, static_cast<std::size_t>(inputStringSize), message, impl_->dataFormat))
         {
             return UNEXPECTED_ERROR;
         }
 
-        const std::string armored = armorEncode("PGP MESSAGE", message);
+        const std::string armored = armorEncode("PGP MESSAGE", message, impl_->dataFormat != PgpDataFormat::SeipdV2);
         // Same independent-random-build capacity-query caveat as EncryptBuffer above (see its
         // comment) -- the margin is applied post-Base64 here (~4/3 expansion of the raw-byte
         // margin, rounded up generously) since armored.size() is what's actually compared/reported.
@@ -10925,6 +11505,7 @@ int CPgpEngine::EncryptAndSignBuffer(const char* password, const int passwordSiz
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
                 std::memcpy(primary.rsaKeyId, impl_->peerSubkeyKeyId, 8);
+                std::memcpy(primary.rsaFingerprint, impl_->peerSubkeyFingerprint, 20);
             }
             else
             {
@@ -10949,7 +11530,7 @@ int CPgpEngine::EncryptAndSignBuffer(const char* password, const int passwordSiz
         std::vector<unsigned char> message;
         const auto* primeSigner = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), signingKeyId);
         if (!buildEncryptedSignedMessageMultiRecipient( recipients, impl_->keyAlgorithm, signingRsaKey, signingEd25519Key,
-                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBuffer, static_cast<std::size_t>(inputBufferSize), message, primeSigner))
+                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBuffer, static_cast<std::size_t>(inputBufferSize), message, primeSigner, impl_->dataFormat))
         {
             return UNEXPECTED_ERROR;
         }
@@ -10995,6 +11576,7 @@ int CPgpEngine::EncryptAndSignStringArmored(const char* password, const int pass
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
                 std::memcpy(primary.rsaKeyId, impl_->peerSubkeyKeyId, 8);
+                std::memcpy(primary.rsaFingerprint, impl_->peerSubkeyFingerprint, 20);
             }
             else
             {
@@ -11020,12 +11602,12 @@ int CPgpEngine::EncryptAndSignStringArmored(const char* password, const int pass
         std::vector<unsigned char> message;
         const auto* primeSigner = selectPrimeSigningKey(impl_->ownSubkeys, impl_->ownPrimeMaster.get(), signingKeyId);
         if (!buildEncryptedSignedMessageMultiRecipient( recipients, impl_->keyAlgorithm, signingRsaKey, signingEd25519Key,
-                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBytes, static_cast<std::size_t>(inputStringSize), message, primeSigner))
+                                                        signingKeyId, static_cast<unsigned char>(impl_->symmetricCipherPreference), inputBytes, static_cast<std::size_t>(inputStringSize), message, primeSigner, impl_->dataFormat))
         {
             return UNEXPECTED_ERROR;
         }
 
-        const std::string armored = armorEncode("PGP MESSAGE", message);
+        const std::string armored = armorEncode("PGP MESSAGE", message, impl_->dataFormat != PgpDataFormat::SeipdV2);
         const std::size_t capacityMargin = recipients.size() * 4;
         if (outputBuffer == nullptr || outputBufferCapacity < static_cast<int>(armored.size()))
         {
@@ -11764,6 +12346,7 @@ int CPgpEngine::encryptFile(const char* inputFilePath, const char* outputFilePat
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
                 std::memcpy(primary.rsaKeyId, impl_->peerSubkeyKeyId, 8);
+                std::memcpy(primary.rsaFingerprint, impl_->peerSubkeyFingerprint, 20);
             }
             else
             {
@@ -11809,7 +12392,7 @@ int CPgpEngine::encryptFile(const char* inputFilePath, const char* outputFilePat
         }
         std::unique_ptr<void, decltype(&CloseHandle)> outputHandle(rawOutputHandle, &CloseHandle);
 
-        const int status = encryptFileStreaming(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), rawInputHandle, fileSize, rawOutputHandle, onProgress, progressUserData);
+        const int status = encryptFileStreaming(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), rawInputHandle, fileSize, rawOutputHandle, onProgress, progressUserData, impl_->dataFormat);
         if (status != NO_ERROR)
         {
             outputHandle.reset();
@@ -11845,6 +12428,7 @@ int CPgpEngine::EncryptFileCompressed(const char* inputFilePath, const char* out
             {
                 primary.rsaPublicKey = impl_->peerSubkeyPublicKey;
                 std::memcpy(primary.rsaKeyId, impl_->peerSubkeyKeyId, 8);
+                std::memcpy(primary.rsaFingerprint, impl_->peerSubkeyFingerprint, 20);
             }
             else
             {
@@ -11900,7 +12484,7 @@ int CPgpEngine::EncryptFileCompressed(const char* inputFilePath, const char* out
         }
         std::unique_ptr<void, decltype(&CloseHandle)> outputHandle(rawOutputHandle, &CloseHandle);
 
-        const int status = encryptFileStreamingCompressed(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), wideTempPath, compressedSize, compressionAlgorithmOctet, rawOutputHandle, onProgress, progressUserData);
+        const int status = encryptFileStreamingCompressed(recipients, static_cast<unsigned char>(impl_->symmetricCipherPreference), wideTempPath, compressedSize, compressionAlgorithmOctet, rawOutputHandle, onProgress, progressUserData, impl_->dataFormat);
         DeleteFileW(wideTempPath.c_str());
         if (status != NO_ERROR)
         {
@@ -11985,7 +12569,7 @@ int CPgpEngine::DecryptFile(const char* password, const int passwordSize, const 
         const int status = decryptSeipBodyStreaming(rawInputHandle, header.leftoverCipher, header.encLength,
                                                      header.seipPartial, header.seipChunkRemaining, header.seipFinalChunk,
                                                      header.cipherAlgorithm, header.sessionKey.data(), header.sessionKey.size(),
-                                                     rawTempHandle, onProgress, progressUserData);
+                                                     rawTempHandle, onProgress, progressUserData, header.ocbHeader);
         tempHandle.reset();
         if (status != NO_ERROR)
         {

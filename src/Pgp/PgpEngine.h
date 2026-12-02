@@ -211,6 +211,10 @@ public:
     // before (single PKESK, to the ImportPeerPublicKey peer only) when this is never called.
     int ImportAdditionalRecipientPublicKey(const unsigned char* keyBlockBuffer, const int keyBlockBufferSize) override;
 
+    // Opt in to LibrePGP AES-OCB. See IPgpEngine::SetAeadEnabled.
+    int SetAeadEnabled(bool enabled) override;
+    int SetSeipdV2Enabled(bool enabled) override;
+
     // Default (before this is ever called) is PGP_SYMMETRIC_AES256 -- this engine's original fixed
     // behavior. See IPgpEngine.h's own doc comment for which Encrypt*/EncryptAndSign* methods this
     // affects, and why Decrypt*/DecryptAndVerify* don't need a matching preference of their own.
@@ -436,7 +440,7 @@ public:
 
     // *isIntegrityProtected receives true when the encrypted payload is wrapped in a Sym.
     // Encrypted Integrity Protected Data packet (SEIP, tag 18, the MDC-protected packet this
-    // engine always writes) or in an AEAD Encrypted Data packet (tag 20, what recent GnuPG
+    // engine writes by default) or in an AEAD Encrypted Data packet (tag 20, what recent GnuPG
     // releases produce for keys advertising AEAD support -- integrity protected by construction),
     // and false when it is the obsolete, unprotected Symmetrically Encrypted Data packet (SED,
     // tag 9). NOTE the honest edge case: false is ALSO what an input carrying no encrypted-data

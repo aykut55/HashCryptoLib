@@ -137,14 +137,6 @@ call "$(ProjectDir)..\..\..\src\scripts\batch\rename_output.bat" "$(OutDir)" "$(
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\..\3rdParty\libssh21111\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- Win32 has no libgcrypt block above (it's x64-only), so it needs its own PostBuildEvent just
-       for the product-named (CryptoAPI.*) copy step. -->
-  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
-    <PostBuildEvent>
-      <Message>Renaming the project-named ($(TargetName).*) build output to the product-named (CryptoAPI.*) files</Message>
-      <Command>call "$(ProjectDir)..\..\..\src\scripts\batch\rename_output.bat" "$(OutDir)" "$(TargetName)" "CryptoAPI" "DELETE"</Command>
-    </PostBuildEvent>
-  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
@@ -326,9 +318,10 @@ call "$(ProjectDir)..\..\..\src\scripts\batch\rename_output.bat" "$(OutDir)" "$(
       <AdditionalDependencies>libgcrypt-20-msvc.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Message>Copying the libgcrypt runtime DLLs next to the output DLL</Message>
+      <Message>Copying the libgcrypt runtime DLLs and publishing CryptoAPI.dll</Message>
       <Command>xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgcrypt-20.dll" "$(OutDir)"
-xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgpg-error-0.dll" "$(OutDir)"</Command>
+xcopy /Y /D /Q "$(ProjectDir)..\..\..\3rdParty\libgcryptbundle11241\Win32\bin\libgpg-error-0.dll" "$(OutDir)"
+call "$(ProjectDir)..\..\..\src\scripts\batch\rename_output.bat" "$(OutDir)" "$(TargetName)" "CryptoAPI" "DELETE"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -100,7 +100,7 @@ int copyTextToOutputBuffer(const std::string& text, const int outputBufferCapaci
     {
         return INVALID_ARGUMENT;
     }
-    if (outputBuffer == nullptr || outputBufferCapacity < static_cast<int>(text.size()))
+    if (outputBufferCapacity < static_cast<int>(text.size()) || (outputBuffer == nullptr && !text.empty()))
     {
         *outputBufferSize = static_cast<int>(text.size());
         return BUFFER_TOO_SMALL;

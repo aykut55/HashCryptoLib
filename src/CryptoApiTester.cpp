@@ -14352,6 +14352,75 @@ int CCryptoApiTester::RunPgpEncryptAndSignTest(void)
             return UNEXPECTED_ERROR;
         }
 
+        std::vector<unsigned char> payload(145000);
+        std::uint32_t generator = 17;
+        for (auto& byte : payload)
+        {
+            generator = generator * 1664525u + 1013904223u;
+            byte = static_cast<unsigned char>(generator >> 16);
+        }
+        const auto verifySeipdV2 = [&]() -> bool
+        {
+            if (alice.SetSeipdV2Enabled(true) != NO_ERROR)
+            {
+                return false;
+            }
+
+            std::vector<char> v2Armored(4096);
+            int v2ArmoredSize = 0;
+            if (alice.EncryptAndSignStringArmored(alicePassword, static_cast<int>(std::strlen(alicePassword)),
+                                                message, messageSize, static_cast<int>(v2Armored.size()),
+                                                v2Armored.data(), &v2ArmoredSize) != NO_ERROR ||
+                std::string(v2Armored.data(), v2ArmoredSize).find("\r\n=") != std::string::npos ||
+                bob.DecryptAndVerifyStringArmored(bobPassword, bobPasswordSize, v2Armored.data(), v2ArmoredSize,
+                                                 decodedSize, decoded.data(), &actualDecodedSize, &isSignatureValid) != NO_ERROR ||
+                !isSignatureValid || actualDecodedSize != messageSize ||
+                std::memcmp(decoded.data(), message, messageSize) != 0)
+            {
+                return false;
+            }
+
+            if (!WriteTesterFile(files.decrypted.c_str(), payload) ||
+                alice.EncryptFile(files.decrypted.c_str(), files.encrypted.c_str(), nullptr, nullptr) != NO_ERROR)
+            {
+                return false;
+            }
+
+            std::vector<unsigned char> encrypted;
+            std::vector<unsigned char> output(payload.size());
+            int size = 0;
+            if (!ReadTesterFile(files.encrypted.c_str(), encrypted) || encrypted.size() <= 6 ||
+                encrypted[0] != 0xC1 || encrypted[1] < 192 || encrypted[1] >= 224 || encrypted[3] != 6)
+            {
+                return false;
+            }
+            const std::size_t dataPacket = ((encrypted[1] - 192) << 8) + encrypted[2] + 195;
+            if (encrypted.size() - 6 <= dataPacket || encrypted[dataPacket] != 0xD2 ||
+                encrypted[dataPacket + 1] != 255 || encrypted[dataPacket + 6] != 2 ||
+                bob.DecryptBuffer(bobPassword, bobPasswordSize, encrypted.data(), static_cast<int>(encrypted.size()),
+                                  static_cast<int>(output.size()), output.data(), &size) != NO_ERROR ||
+                size != static_cast<int>(payload.size()) || output != payload ||
+                bob.DecryptFile(bobPassword, bobPasswordSize, files.encrypted.c_str(), files.decrypted.c_str(),
+                                nullptr, nullptr) != NO_ERROR)
+            {
+                return false;
+            }
+
+            encrypted.back() ^= 1;
+            return bob.DecryptBuffer(bobPassword, bobPasswordSize, encrypted.data(), static_cast<int>(encrypted.size()),
+                                     static_cast<int>(output.size()), output.data(), &size) == INVALID_DATA &&
+                   output == payload && WriteTesterFile(files.encrypted.c_str(), encrypted) &&
+                   bob.DecryptFile(bobPassword, bobPasswordSize, files.encrypted.c_str(), files.decrypted.c_str(),
+                                   nullptr, nullptr) == INVALID_DATA &&
+                   ReadTesterFile(files.decrypted.c_str(), output) && output == payload;
+        };
+        if (!verifySeipdV2())
+        {
+            std::cout << "RunPgpEncryptAndSignTest: FAILED RFC 9580 SEIPD v2 round trip or tamper rejection" << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+        std::cout << "RunPgpEncryptAndSignTest: PASSED RFC 9580 SEIPD v2 armor, file streaming and tamper rejection" << std::endl;
+
         std::cout << "RunPgpEncryptAndSignTest: PASSED combined sign+encrypt(" << actualArmoredSize
                    << " bytes) verified, plain-encrypted-only message correctly rejected by DecryptAndVerify, "
                       "signed DecryptFile round trip and rejection without output after corruption" << std::endl;
@@ -19076,6 +19145,90 @@ int CCryptoApiTester::RunPgpGnuPgPartialBodyLengthInteropTest(void)
         std::vector<unsigned char> bzip2StreamDecrypted;
         ReadTesterFile(decryptedPath, bzip2StreamDecrypted);
 
+        const auto testOcb = [&]() -> bool
+        {
+            const auto pathInHome = [&](const char* filename)
+            {
+                return (std::filesystem::path(absoluteHomeDir) / filename).string();
+            };
+            const auto secretPath = pathInHome("ocb-secret.asc");
+            const auto gpgPath = pathInHome("ocb-gpg.pgp");
+            const auto nativePath = pathInHome("ocb-native.pgp");
+            const auto tamperedPath = pathInHome("ocb-tampered.pgp");
+            const auto outputPath = pathInHome("ocb-plain.bin");
+            const int passwordSize = static_cast<int>(std::strlen(password));
+
+            int secretSize = 0;
+            pgp.ExportSecretKeyArmored(0, nullptr, &secretSize);
+            std::vector<unsigned char> secret(static_cast<std::size_t>(secretSize));
+            char fingerprint[41]{};
+            if (secret.empty() ||
+                pgp.ExportSecretKeyArmored(secretSize, reinterpret_cast<char*>(secret.data()), &secretSize) != NO_ERROR ||
+                pgp.GetKeyFingerprint(fingerprint, sizeof(fingerprint)) != NO_ERROR ||
+                !WriteTesterFile(secretPath.c_str(), secret) ||
+                RunShellCommand(gpgBase + "--import " + QuoteShellPath(secretPath), cmdOutput) != 0 ||
+                RunShellCommand(gpgBase + "--force-ocb --cipher-algo AES256 --compress-algo none -r " + fingerprint +
+                                " --output " + QuoteShellPath(gpgPath) + " --encrypt " + QuoteShellPath(plainPath), cmdOutput) != 0)
+            {
+                return false;
+            }
+            std::remove(secretPath.c_str());
+
+            const auto gpgDecrypt = gpgBase + "--pinentry-mode loopback --passphrase " + QuoteShellPath(password);
+            if (RunShellCommand(gpgDecrypt + " --list-packets " + QuoteShellPath(gpgPath), cmdOutput) != 0 ||
+                cmdOutput.find("tag=20") == std::string::npos)
+            {
+                return false;
+            }
+
+            std::vector<unsigned char> encrypted;
+            std::vector<unsigned char> decoded(plaintext.size());
+            int decodedSize = 0;
+            if (!ReadTesterFile(gpgPath.c_str(), encrypted) || encrypted.empty() ||
+                pgp.DecryptBuffer(password, passwordSize, encrypted.data(), static_cast<int>(encrypted.size()),
+                                  static_cast<int>(decoded.size()), decoded.data(), &decodedSize) != NO_ERROR ||
+                decodedSize != static_cast<int>(plaintext.size()) || decoded != plaintext ||
+                pgp.DecryptFile(password, passwordSize, gpgPath.c_str(), outputPath.c_str(), nullptr, nullptr) != NO_ERROR ||
+                !ReadTesterFile(outputPath.c_str(), decoded) || decoded != plaintext)
+            {
+                return false;
+            }
+
+            encrypted.back() ^= 1;
+            if (pgp.DecryptBuffer(password, passwordSize, encrypted.data(), static_cast<int>(encrypted.size()),
+                                  static_cast<int>(decoded.size()), decoded.data(), &decodedSize) != INVALID_DATA ||
+                !WriteTesterFile(tamperedPath.c_str(), encrypted) ||
+                pgp.DecryptFile(password, passwordSize, tamperedPath.c_str(), outputPath.c_str(), nullptr, nullptr) != INVALID_DATA ||
+                !ReadTesterFile(outputPath.c_str(), decoded) || decoded != plaintext ||
+                std::filesystem::exists(outputPath + ".pgptmp"))
+            {
+                return false;
+            }
+
+            if (pgp.ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(pubKey.data()), pubActualSize) != NO_ERROR ||
+                pgp.SetAeadEnabled(true) != NO_ERROR)
+            {
+                return false;
+            }
+            for (const bool compressed : {false, true})
+            {
+                const int encryptStatus = compressed ?
+                    pgp.EncryptFileCompressed(plainPath, nativePath.c_str(), PGP_FILE_COMPRESSION_ALGORITHM_ZIP, nullptr, nullptr) :
+                    pgp.EncryptFile(plainPath, nativePath.c_str(), nullptr, nullptr);
+                if (encryptStatus != NO_ERROR ||
+                    RunShellCommand(gpgDecrypt + " --list-packets " + QuoteShellPath(nativePath), cmdOutput) != 0 ||
+                    cmdOutput.find("tag=20") == std::string::npos ||
+                    RunShellCommand(gpgDecrypt + " --output " + QuoteShellPath(outputPath) + " --decrypt " +
+                                    QuoteShellPath(nativePath), cmdOutput) != 0 ||
+                    !ReadTesterFile(outputPath.c_str(), decoded) || decoded != plaintext)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const bool ocbPassed = testOcb();
+
         std::remove(pubKeyPath);
         std::remove(plainPath);
         std::remove(fileEncryptedPath);
@@ -19093,6 +19246,13 @@ int CCryptoApiTester::RunPgpGnuPgPartialBodyLengthInteropTest(void)
             return UNEXPECTED_ERROR;
         }
         std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: PASSED partial-body-length SEIP + BZip2 + partial Literal (DecryptFile)" << std::endl;
+
+        if (!ocbPassed)
+        {
+            std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: FAILED LibrePGP AES-OCB interop\n" << cmdOutput << std::endl;
+            return UNEXPECTED_ERROR;
+        }
+        std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: PASSED LibrePGP AES-OCB buffer and file interop and tamper rejection" << std::endl;
 
         std::cout << "RunPgpGnuPgPartialBodyLengthInteropTest: PASSED RFC 4880 4.2.2.4 partial-body-length interop against real GnuPG (" << gpgExe << ")" << std::endl;
         return NO_ERROR;

@@ -415,6 +415,12 @@ public:
     virtual int GenerateKeyPairForCurve(PgpEccCurve curve, const char* userId, int userIdSize, const char* password,
                                 int passwordSize, unsigned int expirationSeconds) = 0;
 
+    // Opt in to LibrePGP AES-OCB for message and file encryption.
+    // The default remains SEIP v1.
+    virtual int SetAeadEnabled(bool enabled) = 0;
+    // Select RFC 9580 SEIPD v2 with AES-OCB and v6 PKESK packets.
+    virtual int SetSeipdV2Enabled(bool enabled) = 0;
+
 protected:
 
 private:
