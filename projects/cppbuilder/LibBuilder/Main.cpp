@@ -1,7 +1,2 @@
-// Empty static-library skeleton; shared SDK implementation will live in src.
-namespace aycrypto
-{
-    void library_skeleton()
-    {
-    }
-}
+// Statik kütüphanenin kendi başına bir giriş noktasına ihtiyacı yok; gerçek SDK derlemesi
+// LibBuilder.cbproj'un ItemGroup'unda referans verilen src/ dosyalarından geliyor.

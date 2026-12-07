@@ -5,7 +5,19 @@
 #endif
 #include <Windows.h>
 #include <bcrypt.h>
+#if defined(_MSC_VER)
 #pragma comment(lib, "Bcrypt.lib")
+#elif defined(__BORLANDC__) && defined(_WIN64)
+// BCC64's own Windows import libraries are COFF archives named "<NAME>.a", not "<NAME>.lib" --
+// "Bcrypt.lib" (the classic Borland naming convention #pragma link expects) does not exist under
+// that name for this toolchain, only "BCRYPT.a" does. _WIN64 is the compiler's own built-in
+// macro (always defined by bcc64 for a 64-bit target, unlike our project-defined ARCH_WIN64,
+// which depends on this project's PropertyGroup conditions resolving the same way under every
+// build driver -- IDE vs command-line msbuild have been observed to disagree on that).
+#pragma link "BCRYPT.a"
+#elif defined(__BORLANDC__)
+#pragma link "Bcrypt.lib"
+#endif
 
 #include <cwchar>
 

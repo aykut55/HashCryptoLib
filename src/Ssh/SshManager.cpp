@@ -1,4 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 // winsock2.h must be included before libssh2.h (libssh2.h itself #includes <winsock2.h> again
@@ -30,7 +33,13 @@
 #include <cstring>
 #include <cstdio>
 
+#if defined(_MSC_VER)
 #pragma comment(lib, "ws2_32.lib")
+#elif defined(__BORLANDC__) && defined(_WIN64)
+#pragma link "ws2_32.a"
+#elif defined(__BORLANDC__)
+#pragma link "ws2_32.lib"
+#endif
 
 namespace CryptoApiNS
 {

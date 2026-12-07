@@ -1,83 +1,218 @@
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
-  <PropertyGroup>
-    <ProjectGuid>{716D36BB-FA22-4F5A-9A70-03F912CF1004}</ProjectGuid>
-    <ProjectVersion>18.0</ProjectVersion>
-    <ProjectType>CppStaticLibrary</ProjectType>
-    <FrameworkType>None</FrameworkType>
-    <AppType>StaticLibrary</AppType>
-    <Base>True</Base>
-    <Config Condition="'$(Config)'==''">Debug</Config>
-    <Platform Condition="'$(Platform)'==''">Win32</Platform>
-    <ProjectName Condition="'$(ProjectName)'==''">LibBuilder</ProjectName>
-    <TargetedPlatforms>3</TargetedPlatforms>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
-    <Base>true</Base>
-  </PropertyGroup>
-  <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Base)'=='true') or '$(Base_Win32)'!=''">
-    <Base_Win32>true</Base_Win32>
-    <CfgParent>Base</CfgParent>
-  </PropertyGroup>
-  <PropertyGroup Condition="('$(Platform)'=='Win64' and '$(Base)'=='true') or '$(Base_Win64)'!=''">
-    <Base_Win64>true</Base_Win64>
-    <CfgParent>Base</CfgParent>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_1)'!=''">
-    <Cfg_1>true</Cfg_1>
-    <CfgParent>Base</CfgParent>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_2)'!=''">
-    <Cfg_2>true</Cfg_2>
-    <CfgParent>Base</CfgParent>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Base)'!=''">
-    <SanitizedProjectName>LibBuilder</SanitizedProjectName>
-    <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
-    <IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
-    <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BCC_IncludePath)</BCC_IncludePath>
-    <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
-    <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
-    <Multithreaded>true</Multithreaded>
-    <DynamicRTL>false</DynamicRTL>
-    <UsePackages>false</UsePackages>
-    <NoVCL>true</NoVCL>
-    <BCC_UseClassicCompiler>true</BCC_UseClassicCompiler>
-    <BCC_PCHCache>false</BCC_PCHCache>
-    <_TCHARMapping>char</_TCHARMapping>
-    <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
-    <Manifest_File>(None)</Manifest_File>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Cfg_1)'!=''">
-    <BCC_DisableOptimizations>true</BCC_DisableOptimizations>
-    <BCC_SourceDebuggingOn>true</BCC_SourceDebuggingOn>
-    <BCC_DebugLineNumbers>true</BCC_DebugLineNumbers>
-    <ILINK_FullDebugInfo>true</ILINK_FullDebugInfo>
-    <Defines>_DEBUG;$(Defines)</Defines>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Cfg_2)'!=''">
-    <BCC_DisableOptimizations>false</BCC_DisableOptimizations>
-    <BCC_OptimizeForSpeed>true</BCC_OptimizeForSpeed>
-    <Defines>NDEBUG;$(Defines)</Defines>
-  </PropertyGroup>
-  <ItemGroup>
-    <CppCompile Include="Main.cpp"><BuildOrder>0</BuildOrder></CppCompile>
-    <BuildConfiguration Include="Base"><Key>Base</Key></BuildConfiguration>
-    <BuildConfiguration Include="Debug"><Key>Cfg_1</Key><CfgParent>Base</CfgParent></BuildConfiguration>
-    <BuildConfiguration Include="Release"><Key>Cfg_2</Key><CfgParent>Base</CfgParent></BuildConfiguration>
-  </ItemGroup>
-  <ProjectExtensions>
-    <Borland.Personality>CPlusPlusBuilder.Personality.12</Borland.Personality>
-    <Borland.ProjectType>CppStaticLibrary</Borland.ProjectType>
-    <BorlandProject>
-      <CPlusPlusBuilder.Personality>
-        <Source><Source Name="MainSource">Main.cpp</Source></Source>
-      </CPlusPlusBuilder.Personality>
-      <Platforms>
-        <Platform value="Win32">True</Platform>
-        <Platform value="Win64">True</Platform>
-      </Platforms>
-    </BorlandProject>
-    <ProjectFileVersion>12</ProjectFileVersion>
-  </ProjectExtensions>
-  <Import Project="$(BDS)\Bin\CodeGear.Cpp.Targets"/>
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+    <PropertyGroup>
+        <ProjectGuid>{716D36BB-FA22-4F5A-9A70-03F912CF1004}</ProjectGuid>
+        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectType>CppStaticLibrary</ProjectType>
+        <FrameworkType>None</FrameworkType>
+        <AppType>StaticLibrary</AppType>
+        <Base>True</Base>
+        <Config Condition="'$(Config)'==''">Release</Config>
+        <Platform Condition="'$(Platform)'==''">Win64</Platform>
+        <ProjectName Condition="'$(ProjectName)'==''">LibBuilder</ProjectName>
+        <TargetedPlatforms>1048579</TargetedPlatforms>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="('$(Platform)'=='Win64x' and '$(Base)'=='true') or '$(Base_Win64x)'!=''">
+        <Base_Win64x>true</Base_Win64x>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_1)'!=''">
+        <Cfg_1>true</Cfg_1>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_2)'!=''">
+        <Cfg_2>true</Cfg_2>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Base)'!=''">
+        <SanitizedProjectName>LibBuilder</SanitizedProjectName>
+        <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
+        <OpenSslSourceDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\openssl402</OpenSslSourceDir>
+        <ThirdPartyDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty</ThirdPartyDir>
+        <LibgcryptIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\include</LibgcryptIncludeDir>
+        <Libssh2IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\libssh21111\include</Libssh2IncludeDir>
+        <IncludePath>..\..\..\src\Pgp\;..\..\..\src\Certificates\;..\..\..\src\Ssh\;..\..\..\src\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Providers\OpenSslProvider\;..\..\..\src\Providers\CryptoPPProvider\;..\..\..\src\Providers\LibgcryptProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(OpenSslSourceDir)\include;$(ThirdPartyDir);$(LibgcryptIncludeDir);$(Libssh2IncludeDir);$(IncludePath)</IncludePath>
+        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(OpenSslSourceDir)\include;$(ThirdPartyDir);$(LibgcryptIncludeDir);$(Libssh2IncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
+        <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
+        <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
+        <Multithreaded>true</Multithreaded>
+        <DynamicRTL>false</DynamicRTL>
+        <UsePackages>false</UsePackages>
+        <NoVCL>true</NoVCL>
+        <BCC_PCHCache>false</BCC_PCHCache>
+        <_TCHARMapping>char</_TCHARMapping>
+        <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
+        <Manifest_File>(None)</Manifest_File>
+        <Defines>CRYPTOPP_DISABLE_ASM;CRYPTOAPI_EXCLUDE_BOTAN;CRYPTOAPI_EXCLUDE_TESTER;LIB_BUILDER;$(Defines)</Defines>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Base_Win64x)'!=''">
+        <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
+        <BCC_EnableBatchCompilation>true</BCC_EnableBatchCompilation>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Cfg_1)'!=''">
+        <BCC_DisableOptimizations>true</BCC_DisableOptimizations>
+        <BCC_SourceDebuggingOn>true</BCC_SourceDebuggingOn>
+        <BCC_DebugLineNumbers>true</BCC_DebugLineNumbers>
+        <ILINK_FullDebugInfo>true</ILINK_FullDebugInfo>
+        <Defines>_DEBUG;BUILD_DEBUG;$(Defines)</Defines>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Cfg_2)'!=''">
+        <BCC_DisableOptimizations>false</BCC_DisableOptimizations>
+        <BCC_OptimizeForSpeed>true</BCC_OptimizeForSpeed>
+        <Defines>NDEBUG;BUILD_RELEASE;$(Defines)</Defines>
+    </PropertyGroup>
+    <ItemGroup>
+        <CppCompile Include="Main.cpp">
+            <BuildOrder>0</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\CertificateManager.cpp">
+            <BuildOrder>33</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\CmsService.cpp">
+            <BuildOrder>34</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\TimestampService.cpp">
+            <BuildOrder>35</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\CryptoApi.cpp">
+            <BuildOrder>1</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\CryptoApiFactory.cpp">
+            <BuildOrder>24</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICertificateManager.cpp">
+            <BuildOrder>27</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICmsService.cpp">
+            <BuildOrder>28</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICryptoApi.cpp">
+            <BuildOrder>15</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\IPgpEngine.cpp">
+            <BuildOrder>25</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\IPgpEngineWrapper.cpp">
+            <BuildOrder>26</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ISshManager.cpp">
+            <BuildOrder>30</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ITimestampService.cpp">
+            <BuildOrder>29</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Pgp\PgpEngine.cpp">
+            <BuildOrder>31</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Pgp\PgpEngineWrapper.cpp">
+            <BuildOrder>32</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\AeadCipher.cpp">
+            <BuildOrder>6</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\AsymmetricCipher.cpp">
+            <BuildOrder>8</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoPPProvider\CryptoPPProvider.cpp">
+            <BuildOrder>20</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoPPProvider\CryptoPPProviderFactory.cpp">
+            <BuildOrder>21</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoProviderFactory.cpp">
+            <BuildOrder>2</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoProviderRegistry.cpp">
+            <BuildOrder>3</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\HashService.cpp">
+            <BuildOrder>9</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\KeyAgreementService.cpp">
+            <BuildOrder>11</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\KeyDerivation.cpp">
+            <BuildOrder>13</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LegacyCipher.cpp">
+            <BuildOrder>7</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp">
+            <BuildOrder>22</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProviderFactory.cpp">
+            <BuildOrder>23</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\MacService.cpp">
+            <BuildOrder>14</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\MicrosoftProvider\MicrosoftProvider.cpp">
+            <BuildOrder>4</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\MicrosoftProvider\MicrosoftProviderFactory.cpp">
+            <BuildOrder>5</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProvider.cpp">
+            <BuildOrder>18</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProviderFactory.cpp">
+            <BuildOrder>19</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\RandomSource.cpp">
+            <BuildOrder>12</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\SignatureEngine.cpp">
+            <BuildOrder>10</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Ssh\SshManager.cpp">
+            <BuildOrder>36</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Utils\SecureBuffer.cpp">
+            <BuildOrder>17</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Utils\Utils.cpp">
+            <BuildOrder>16</BuildOrder>
+        </CppCompile>
+        <BuildConfiguration Include="Base">
+            <Key>Base</Key>
+        </BuildConfiguration>
+        <BuildConfiguration Include="Debug">
+            <Key>Cfg_1</Key>
+            <CfgParent>Base</CfgParent>
+        </BuildConfiguration>
+        <BuildConfiguration Include="Release">
+            <Key>Cfg_2</Key>
+            <CfgParent>Base</CfgParent>
+        </BuildConfiguration>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>CPlusPlusBuilder.Personality.12</Borland.Personality>
+        <Borland.ProjectType>CppStaticLibrary</Borland.ProjectType>
+        <BorlandProject>
+            <CPlusPlusBuilder.Personality>
+                <Source>
+                    <Source Name="MainSource">Main.cpp</Source>
+                </Source>
+                <ProjectProperties>
+                    <ProjectProperties Name="AutoShowDeps">False</ProjectProperties>
+                    <ProjectProperties Name="ManagePaths">True</ProjectProperties>
+                    <ProjectProperties Name="VerifyPackages">True</ProjectProperties>
+                    <ProjectProperties Name="IndexFiles">False</ProjectProperties>
+                </ProjectProperties>
+            </CPlusPlusBuilder.Personality>
+            <Platforms>
+                <Platform value="Win32">True</Platform>
+                <Platform value="Win64">True</Platform>
+                <Platform value="Win64x">True</Platform>
+            </Platforms>
+        </BorlandProject>
+        <ProjectFileVersion>12</ProjectFileVersion>
+    </ProjectExtensions>
+    <Import Project="$(BDS)\Bin\CodeGear.Cpp.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Cpp.Targets')"/>
+    <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
 </Project>

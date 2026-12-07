@@ -26,6 +26,7 @@ void DestroyCryptoApi(CryptoApiNS::ICryptoApi* pCryptoApi)
 }
 // -----------------------------------------------------------------------------
 
+#ifndef CRYPTOAPI_EXCLUDE_TESTER
 CryptoApiNS::ICryptoApiTester* CreateCryptoApiTester(void)
 {
     try
@@ -51,7 +52,9 @@ void DestroyCryptoApiTester(CryptoApiNS::ICryptoApiTester* pCryptoApiTester)
     }
 }
 // -----------------------------------------------------------------------------
+#endif
 
+#ifndef CRYPTOAPI_EXCLUDE_PGP
 CryptoApiNS::IPgpEngine* CreatePgpEngine(void)
 {
     try
@@ -103,7 +106,9 @@ void DestroyPgpEngineWrapper(CryptoApiNS::IPgpEngineWrapper* pPgpEngineWrapper)
     }
 }
 // -----------------------------------------------------------------------------
+#endif
 
+#ifndef CRYPTOAPI_EXCLUDE_CERTIFICATES
 CryptoApiNS::ICertificateManager* CreateCertificateManager(void)
 {
     try
@@ -181,7 +186,9 @@ void DestroyTimestampService(CryptoApiNS::ITimestampService* pTimestampService)
     }
 }
 // -----------------------------------------------------------------------------
+#endif
 
+#ifndef CRYPTOAPI_EXCLUDE_SSH
 CryptoApiNS::ISshManager* CreateSshManager(void)
 {
     try
@@ -207,3 +214,4 @@ void DestroySshManager(CryptoApiNS::ISshManager* pSshManager)
     }
 }
 // -----------------------------------------------------------------------------
+#endif

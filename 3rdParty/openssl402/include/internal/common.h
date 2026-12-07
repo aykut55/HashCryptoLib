@@ -80,6 +80,18 @@ __owur static ossl_inline int ossl_assert_int(int expr, const char *exprstr,
 #define OPENSSL_CONF "openssl.cnf"
 
 #ifndef OPENSSL_SYS_VMS
+#ifndef OPENSSLDIR
+/* Normally supplied by Configure via -DOPENSSLDIR="..."; the Borland .cbproj build (see
+ * projects/cppbuilder/OpenSslBuilder) does not go through OpenSSL's own build system, so this
+ * default (just a diagnostic/fallback path string, not security-relevant) is supplied here
+ * instead of fighting MSBuild's nested quote-escaping for a -D value containing embedded quotes. */
+#define OPENSSLDIR "ssl"
+#endif
+#ifndef MODULESDIR
+/* Same reasoning as OPENSSLDIR above -- ossl_get_modulesdir() (crypto/defaults.c) requires this
+ * unconditionally defined on this code path. */
+#define MODULESDIR "modules"
+#endif
 #define X509_CERT_AREA OPENSSLDIR
 #define X509_CERT_DIR OPENSSLDIR "/certs"
 #define X509_CERT_FILE OPENSSLDIR "/cert.pem"

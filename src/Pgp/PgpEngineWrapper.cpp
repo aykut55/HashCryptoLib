@@ -90,6 +90,35 @@ bool utf8ToWide(const std::string& utf8Text, std::wstring& wideTextOut)
 }
 // -----------------------------------------------------------------------------
 
+bool wideToUtf8(const std::wstring& wideText, std::string& utf8TextOut)
+{
+    try
+    {
+        if (wideText.empty())
+        {
+            utf8TextOut.clear();
+            return true;
+        }
+        const int utf8Size = WideCharToMultiByte(CP_UTF8, 0, wideText.c_str(), static_cast<int>(wideText.size()), nullptr, 0, nullptr, nullptr);
+        if (utf8Size <= 0)
+        {
+            return false;
+        }
+        std::vector<char> buffer(static_cast<std::size_t>(utf8Size));
+        if (WideCharToMultiByte(CP_UTF8, 0, wideText.c_str(), static_cast<int>(wideText.size()), buffer.data(), utf8Size, nullptr, nullptr) <= 0)
+        {
+            return false;
+        }
+        utf8TextOut.assign(buffer.data(), static_cast<std::size_t>(utf8Size));
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+// -----------------------------------------------------------------------------
+
 // ================================================================================================
 // Windows (not cmd.exe) command-line argument quoting -- the standard reverse algorithm for how
 // CommandLineToArgvW/the MSVC CRT parse a command line back into argv, applied here to BUILD one.
@@ -5481,11 +5510,14 @@ int CPgpEngineWrapper::AddPhotoId(const char* jpegPath, const char* password, in
             return UNEXPECTED_ERROR;
         }
 
-        const std::u8string inputPath(jpegPath, jpegPath + std::strlen(jpegPath));
-        const auto fullPath = std::filesystem::absolute(std::filesystem::path(inputPath));
-        const auto utf8 = fullPath.u8string();
-        const std::string path(utf8.begin(), utf8.end());
-        if (path.find_first_of("\r\n") != std::string::npos)
+        std::wstring inputPathWide;
+        if (!utf8ToWide(std::string(jpegPath), inputPathWide))
+        {
+            return INVALID_ARGUMENT;
+        }
+        const auto fullPath = std::filesystem::absolute(std::filesystem::path(inputPathWide));
+        std::string path;
+        if (!wideToUtf8(fullPath.wstring(), path) || path.find_first_of("\r\n") != std::string::npos)
         {
             return INVALID_ARGUMENT;
         }

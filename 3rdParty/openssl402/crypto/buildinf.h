@@ -10,8 +10,8 @@
  * https://www.openssl.org/source/license.html
  */
 
-#define PLATFORM "platform: VC-WIN64A"
-#define DATE "built on: Sun Sep 13 12:59:11 2026 UTC"
+#define PLATFORM "platform: VC-WIN32"
+#define DATE "built on: Mon Dec  7 19:38:15 2026 UTC"
 
 /*
  * Generate compiler_flags as an array of individual characters. This is a

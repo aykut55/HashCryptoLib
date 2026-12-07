@@ -497,7 +497,7 @@ bool CpuId(word32 func, word32 subfunc, word32 output[4])
 	if (oldHandler == SIG_ERR)
 		return false;
 
-# ifndef __MINGW32__
+# if !defined(__MINGW32__) && !defined(__BORLANDC__)
 	volatile sigset_t oldMask;
 	if (sigprocmask(0, NULLPTR, (sigset_t*)&oldMask) != 0)
 	{
@@ -524,7 +524,7 @@ bool CpuId(word32 func, word32 subfunc, word32 output[4])
 		);
 	}
 
-# ifndef __MINGW32__
+# if !defined(__MINGW32__) && !defined(__BORLANDC__)
 	sigprocmask(SIG_SETMASK, (sigset_t*)&oldMask, NULLPTR);
 # endif
 

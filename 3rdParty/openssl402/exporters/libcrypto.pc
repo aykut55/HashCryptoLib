@@ -1,5 +1,5 @@
 # 
-prefix=D:\Aykut\HashCryptoLib\3rdParty\openssl402\_install\x64
+prefix=D:\Aykut\HashCryptoLib\3rdParty\openssl402\_install\win32
 exec_prefix=${prefix}
 libdir=${exec_prefix}/lib
 includedir=${prefix}/include

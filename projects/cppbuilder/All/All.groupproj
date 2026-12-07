@@ -1,40 +1,156 @@
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
-  <PropertyGroup>
-    <ProjectGuid>{716D36BB-FA22-4F5A-9A70-03F912CF1010}</ProjectGuid>
-  </PropertyGroup>
-  <ItemGroup>
-    <Projects Include="..\AppBuilder\AppBuilder.cbproj"><Dependencies/></Projects>
-    <Projects Include="..\AppRunner\AppRunner.cbproj"><Dependencies/></Projects>
-    <Projects Include="..\DllBuilder\DllBuilder.cbproj"><Dependencies/></Projects>
-    <Projects Include="..\DllRunner\DllRunner.cbproj"><Dependencies/></Projects>
-    <Projects Include="..\LibBuilder\LibBuilder.cbproj"><Dependencies/></Projects>
-    <Projects Include="..\LibRunner\LibRunner.cbproj"><Dependencies/></Projects>
-  </ItemGroup>
-  <ProjectExtensions>
-    <Borland.Personality>Default.Personality.12</Borland.Personality>
-    <Borland.ProjectType/>
-    <BorlandProject><Default.Personality/></BorlandProject>
-  </ProjectExtensions>
-  <Target Name="AppBuilder"><MSBuild Projects="..\AppBuilder\AppBuilder.cbproj"/></Target>
-  <Target Name="AppBuilder:Clean"><MSBuild Projects="..\AppBuilder\AppBuilder.cbproj" Targets="Clean"/></Target>
-  <Target Name="AppBuilder:Make"><MSBuild Projects="..\AppBuilder\AppBuilder.cbproj" Targets="Make"/></Target>
-  <Target Name="AppRunner"><MSBuild Projects="..\AppRunner\AppRunner.cbproj"/></Target>
-  <Target Name="AppRunner:Clean"><MSBuild Projects="..\AppRunner\AppRunner.cbproj" Targets="Clean"/></Target>
-  <Target Name="AppRunner:Make"><MSBuild Projects="..\AppRunner\AppRunner.cbproj" Targets="Make"/></Target>
-  <Target Name="DllBuilder"><MSBuild Projects="..\DllBuilder\DllBuilder.cbproj"/></Target>
-  <Target Name="DllBuilder:Clean"><MSBuild Projects="..\DllBuilder\DllBuilder.cbproj" Targets="Clean"/></Target>
-  <Target Name="DllBuilder:Make"><MSBuild Projects="..\DllBuilder\DllBuilder.cbproj" Targets="Make"/></Target>
-  <Target Name="DllRunner"><MSBuild Projects="..\DllRunner\DllRunner.cbproj"/></Target>
-  <Target Name="DllRunner:Clean"><MSBuild Projects="..\DllRunner\DllRunner.cbproj" Targets="Clean"/></Target>
-  <Target Name="DllRunner:Make"><MSBuild Projects="..\DllRunner\DllRunner.cbproj" Targets="Make"/></Target>
-  <Target Name="LibBuilder"><MSBuild Projects="..\LibBuilder\LibBuilder.cbproj"/></Target>
-  <Target Name="LibBuilder:Clean"><MSBuild Projects="..\LibBuilder\LibBuilder.cbproj" Targets="Clean"/></Target>
-  <Target Name="LibBuilder:Make"><MSBuild Projects="..\LibBuilder\LibBuilder.cbproj" Targets="Make"/></Target>
-  <Target Name="LibRunner"><MSBuild Projects="..\LibRunner\LibRunner.cbproj"/></Target>
-  <Target Name="LibRunner:Clean"><MSBuild Projects="..\LibRunner\LibRunner.cbproj" Targets="Clean"/></Target>
-  <Target Name="LibRunner:Make"><MSBuild Projects="..\LibRunner\LibRunner.cbproj" Targets="Make"/></Target>
-  <Target Name="Build"><CallTarget Targets="AppBuilder;AppRunner;DllBuilder;DllRunner;LibBuilder;LibRunner"/></Target>
-  <Target Name="Clean"><CallTarget Targets="AppBuilder:Clean;AppRunner:Clean;DllBuilder:Clean;DllRunner:Clean;LibBuilder:Clean;LibRunner:Clean"/></Target>
-  <Target Name="Make"><CallTarget Targets="AppBuilder:Make;AppRunner:Make;DllBuilder:Make;DllRunner:Make;LibBuilder:Make;LibRunner:Make"/></Target>
-  <Import Project="$(BDS)\Bin\CodeGear.Group.Targets"/>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{716D36BB-FA22-4F5A-9A70-03F912CF1010}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="..\AppBuilder\AppBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\AppRunner\AppRunner.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\DllBuilder\DllBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\DllRunner\DllRunner.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\OpenSslBuilder\OpenSslBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\CryptoPPBuilder\CryptoPPBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\Libssh2Builder\Libssh2Builder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\LibBuilder\LibBuilder.cbproj">
+            <Dependencies>..\OpenSslBuilder\OpenSslBuilder.cbproj;..\CryptoPPBuilder\CryptoPPBuilder.cbproj;..\Libssh2Builder\Libssh2Builder.cbproj</Dependencies>
+        </Projects>
+        <Projects Include="..\Lua547Builder\Lua547Builder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\LuaSolBuilder\LuaSolBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\LibRunner\LibRunner.cbproj">
+            <Dependencies>..\LibBuilder\LibBuilder.cbproj;..\Lua547Builder\Lua547Builder.cbproj;..\LuaSolBuilder\LuaSolBuilder.cbproj</Dependencies>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="AppBuilder">
+        <MSBuild Projects="..\AppBuilder\AppBuilder.cbproj"/>
+    </Target>
+    <Target Name="AppBuilder:Clean">
+        <MSBuild Projects="..\AppBuilder\AppBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="AppBuilder:Make">
+        <MSBuild Projects="..\AppBuilder\AppBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="AppRunner">
+        <MSBuild Projects="..\AppRunner\AppRunner.cbproj"/>
+    </Target>
+    <Target Name="AppRunner:Clean">
+        <MSBuild Projects="..\AppRunner\AppRunner.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="AppRunner:Make">
+        <MSBuild Projects="..\AppRunner\AppRunner.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="DllBuilder">
+        <MSBuild Projects="..\DllBuilder\DllBuilder.cbproj"/>
+    </Target>
+    <Target Name="DllBuilder:Clean">
+        <MSBuild Projects="..\DllBuilder\DllBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="DllBuilder:Make">
+        <MSBuild Projects="..\DllBuilder\DllBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="DllRunner">
+        <MSBuild Projects="..\DllRunner\DllRunner.cbproj"/>
+    </Target>
+    <Target Name="DllRunner:Clean">
+        <MSBuild Projects="..\DllRunner\DllRunner.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="DllRunner:Make">
+        <MSBuild Projects="..\DllRunner\DllRunner.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="OpenSslBuilder">
+        <MSBuild Projects="..\OpenSslBuilder\OpenSslBuilder.cbproj"/>
+    </Target>
+    <Target Name="OpenSslBuilder:Clean">
+        <MSBuild Projects="..\OpenSslBuilder\OpenSslBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="OpenSslBuilder:Make">
+        <MSBuild Projects="..\OpenSslBuilder\OpenSslBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="CryptoPPBuilder">
+        <MSBuild Projects="..\CryptoPPBuilder\CryptoPPBuilder.cbproj"/>
+    </Target>
+    <Target Name="CryptoPPBuilder:Clean">
+        <MSBuild Projects="..\CryptoPPBuilder\CryptoPPBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="CryptoPPBuilder:Make">
+        <MSBuild Projects="..\CryptoPPBuilder\CryptoPPBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="Libssh2Builder">
+        <MSBuild Projects="..\Libssh2Builder\Libssh2Builder.cbproj"/>
+    </Target>
+    <Target Name="Libssh2Builder:Clean">
+        <MSBuild Projects="..\Libssh2Builder\Libssh2Builder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Libssh2Builder:Make">
+        <MSBuild Projects="..\Libssh2Builder\Libssh2Builder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="LibBuilder">
+        <MSBuild Projects="..\LibBuilder\LibBuilder.cbproj"/>
+    </Target>
+    <Target Name="LibBuilder:Clean">
+        <MSBuild Projects="..\LibBuilder\LibBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="LibBuilder:Make">
+        <MSBuild Projects="..\LibBuilder\LibBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="Lua547Builder">
+        <MSBuild Projects="..\Lua547Builder\Lua547Builder.cbproj"/>
+    </Target>
+    <Target Name="Lua547Builder:Clean">
+        <MSBuild Projects="..\Lua547Builder\Lua547Builder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Lua547Builder:Make">
+        <MSBuild Projects="..\Lua547Builder\Lua547Builder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="LuaSolBuilder">
+        <MSBuild Projects="..\LuaSolBuilder\LuaSolBuilder.cbproj"/>
+    </Target>
+    <Target Name="LuaSolBuilder:Clean">
+        <MSBuild Projects="..\LuaSolBuilder\LuaSolBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="LuaSolBuilder:Make">
+        <MSBuild Projects="..\LuaSolBuilder\LuaSolBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="LibRunner">
+        <MSBuild Projects="..\LibRunner\LibRunner.cbproj"/>
+    </Target>
+    <Target Name="LibRunner:Clean">
+        <MSBuild Projects="..\LibRunner\LibRunner.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="LibRunner:Make">
+        <MSBuild Projects="..\LibRunner\LibRunner.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="AppBuilder;AppRunner;DllBuilder;DllRunner;OpenSslBuilder;CryptoPPBuilder;Libssh2Builder;LibBuilder;Lua547Builder;LuaSolBuilder;LibRunner"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="AppBuilder:Clean;AppRunner:Clean;DllBuilder:Clean;DllRunner:Clean;OpenSslBuilder:Clean;CryptoPPBuilder:Clean;Libssh2Builder:Clean;LibBuilder:Clean;Lua547Builder:Clean;LuaSolBuilder:Clean;LibRunner:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="AppBuilder:Make;AppRunner:Make;DllBuilder:Make;DllRunner:Make;OpenSslBuilder:Make;CryptoPPBuilder:Make;Libssh2Builder:Make;LibBuilder:Make;Lua547Builder:Make;LuaSolBuilder:Make;LibRunner:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>

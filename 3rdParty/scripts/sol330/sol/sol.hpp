@@ -10992,7 +10992,18 @@ namespace sol {
 		constexpr std::size_t aligned_space_for() {
 			static_assert(sizeof...(Args) > 0);
 
+#if defined(__BORLANDC__)
+			// Embarcadero's Dinkumware64 STL marks the initializer_list overload of std::max as
+			// _CONST_FUN1 (runtime-only), not actual constexpr (a C++14 conformance gap) -- a
+			// fold-expression-based max avoids depending on that guarantee.
+			constexpr std::size_t max_arg_alignment = [] {
+				std::size_t m = 0;
+				((m = alignof(Args) > m ? alignof(Args) : m), ...);
+				return m;
+			}();
+#else
 			constexpr std::size_t max_arg_alignment = (std::max)({ alignof(Args)... });
+#endif
 			if constexpr (max_arg_alignment <= alignof(std::max_align_t)) {
 				// If all types are `good enough`, simply calculate alignment in case of the worst allocator
 				std::size_t worst_required_size = 0;
@@ -12476,7 +12487,7 @@ namespace sol { namespace stack {
 #if SOL_IS_ON(SOL_NUMBER_PRECISION_CHECKS)
 				int isnum = 0;
 				const lua_Number v = lua_tonumberx(L_, index, &isnum);
-				const bool success = isnum != 0 && static_cast<lua_Number>(llround(v)) == v;
+				const bool success = isnum != 0 && static_cast<lua_Number>(std::llround(v)) == v;
 #else
 				const bool success = true;
 #endif // Safe numerics and number precision checking
@@ -13446,7 +13457,7 @@ namespace sol { namespace stack {
 					return static_cast<T>(lua_tointeger(L, index));
 				}
 #endif
-				return static_cast<T>(llround(lua_tonumber(L, index)));
+				return static_cast<T>(std::llround(lua_tonumber(L, index)));
 			}
 			else if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, lua_Number>) {
 				tracking.use(1);
@@ -14424,7 +14435,7 @@ namespace sol { namespace stack {
 					const lua_Number value = lua_tonumberx(L, index, &isnum);
 					if (isnum != 0) {
 #if SOL_IS_ON(SOL_NUMBER_PRECISION_CHECKS)
-						const auto integer_value = llround(value);
+						const auto integer_value = std::llround(value);
 						if (static_cast<lua_Number>(integer_value) == value) {
 							tracking.use(1);
 							return static_cast<T>(integer_value);
@@ -14971,7 +14982,7 @@ namespace sol { namespace stack {
 				}
 #endif // Lua 5.3 and above
 #if SOL_IS_ON(SOL_NUMBER_PRECISION_CHECKS)
-				if (static_cast<T>(llround(static_cast<lua_Number>(value))) != value) {
+				if (static_cast<T>(std::llround(static_cast<lua_Number>(value))) != value) {
 #if SOL_IS_OFF(SOL_EXCEPTIONS)
 					// Is this really worth it?
 					sol_m_assert(false, "integer value will be misrepresented in lua");
@@ -23993,6 +24004,17 @@ namespace sol { namespace u_detail {
 			gc_names_table.reset(m_L);
 			named_metatable.reset(m_L);
 
+#if defined(__BORLANDC__)
+			// Embarcadero's Dinkumware64 STL doesn't implement unordered_map::extract (a C++17
+			// node-extraction member the rest of this file relies on for mutable access to the
+			// key) -- reset() each stored key/value directly instead, then clear() the container;
+			// behaviorally equivalent since every entry is reset before any destructor runs.
+			for (auto& entry : auxiliary_keys) {
+				const_cast<stateless_reference&>(entry.first).reset(m_L);
+				entry.second.reset(m_L);
+			}
+			auxiliary_keys.clear();
+#else
 			auto auxiliary_first = auxiliary_keys.cbegin();
 			auto auxiliary_last = auxiliary_keys.cend();
 			while (auxiliary_first != auxiliary_last) {
@@ -24006,6 +24028,7 @@ namespace sol { namespace u_detail {
 				extracted_node.mapped().reset(m_L);
 				// continue if auxiliary_first hasn't been exhausted
 			}
+#endif
 		}
 	};
 

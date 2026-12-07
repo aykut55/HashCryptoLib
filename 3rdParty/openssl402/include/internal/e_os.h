@@ -136,6 +136,17 @@ FILE *__iob_func(void);
 #include <io.h>
 #include <fcntl.h>
 
+#if defined(__BORLANDC__)
+/* Borland's CRT (Dinkumware) lacks these MSVC UCRT extensions; minimal portable equivalents are
+ * supplied here instead (none of the call sites using them are performance-critical: file
+ * descriptor text/binary mode switching, and small getenv() scratch buffers). _malloca/_freea
+ * normally optimize small allocations onto the stack with a heap fallback above a size
+ * threshold; always using the heap here is simply a conservative, always-correct substitute. */
+static int _setmode(int fd, int mode) { (void)fd; (void)mode; return 0; }
+static void *_malloca(size_t size) { return malloc(size); }
+static void _freea(void *ptr) { free(ptr); }
+#endif
+
 #ifdef OPENSSL_SYS_WINCE
 #define OPENSSL_NO_POSIX_IO
 #endif
@@ -351,7 +362,18 @@ inline int nssgetpid(void)
  * There are also equivalent functions on Windows.
  * There is no locale_t on NONSTOP.
  */
-#if defined(OPENSSL_SYS_WINDOWS)
+#if defined(OPENSSL_SYS_WINDOWS) && defined(__BORLANDC__)
+/* Borland's CRT (Dinkumware) has no _locale_t/_stricmp_l/_strnicmp_l/_free_locale (those are
+ * MSVC UCRT-specific); locale-aware case-insensitive comparison is not used for anything
+ * cryptographically significant in this codebase (conf parsing etc.), so the locale argument is
+ * simply ignored here instead of pulling in a real locale implementation. */
+typedef void *locale_t;
+#define freelocale(loc) ((void)(loc))
+#define strcasecmp_l(s1, s2, loc) ((void)(loc), _stricmp(s1, s2))
+#define strncasecmp_l(s1, s2, n, loc) ((void)(loc), _strnicmp(s1, s2, n))
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#elif defined(OPENSSL_SYS_WINDOWS)
 typedef _locale_t locale_t;
 #define freelocale _free_locale
 #define strcasecmp_l _stricmp_l

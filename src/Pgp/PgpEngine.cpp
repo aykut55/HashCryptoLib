@@ -77,6 +77,29 @@ namespace
     const unsigned char PGP_TAG_PADDING         = 21;
 }
 
+namespace
+{
+    // Converts a std::filesystem::path to a UTF-8-encoded std::string without relying on
+    // std::u8string/char8_t (C++20-only, unavailable on this toolchain's STL) -- WideCharToMultiByte
+    // is the unambiguous byte-accurate equivalent for a native (wchar_t) Windows path.
+    std::string pathToUtf8(const std::filesystem::path& p)
+    {
+        const std::wstring wide = p.wstring();
+        if (wide.empty())
+        {
+            return std::string();
+        }
+        const int utf8Size = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+        if (utf8Size <= 0)
+        {
+            return std::string();
+        }
+        std::string result(static_cast<std::size_t>(utf8Size), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()), &result[0], utf8Size, nullptr, nullptr);
+        return result;
+    }
+}
+
 // One encryption-only recipient (RFC 4880 Public-Key Encrypted Session Key, tag 1) -- either an
 // RSA key or an Ed25519/X25519 identity's X25519 encryption subkey, each recipient's own algorithm
 // detected independently at import time (see parsePublicKeyBlock below). Used both for the primary
@@ -10648,7 +10671,7 @@ std::shared_ptr<const PgpOwnPrimeKey> unlockNativePrimePacket(const std::vector<
     key->secret.Initialize(parameters, scalar);
     PgpEcdsaPublicKey calculated;
     key->secret.MakePublicKey(calculated);
-    if (calculated.GetPublicElement() != publicKey->GetPublicElement())
+    if (!(calculated.GetPublicElement() == publicKey->GetPublicElement()))
     {
         return {};
     }
@@ -10885,11 +10908,11 @@ int listSavedIdentities(const char* directory, const char* query, int querySize,
         std::set<std::string> fingerprints;
         for (const auto& entry : std::filesystem::directory_iterator(wide))
         {
-            if (entry.path().extension() == L".asc" && !entry.is_symlink() && entry.is_regular_file())
+            if (entry.path().extension() == L".asc" && !std::filesystem::is_symlink(entry.path()) && std::filesystem::is_regular_file(entry.path()))
             {
-                const auto name = entry.path().stem().u8string();
+                const auto name = pathToUtf8(entry.path().stem());
                 std::string fingerprint;
-                if (name.size() == 40 && normalizeHkpFingerprint(reinterpret_cast<const char*>(name.data()), 40, fingerprint))
+                if (name.size() == 40 && normalizeHkpFingerprint(name.data(), 40, fingerprint))
                 {
                     bool matches = term.empty();
                     if (!matches && byKeyId)
@@ -12293,7 +12316,7 @@ int CPgpEngine::EncryptFolder(const char* inputDirectory, const char* outputDire
             {
                 it.disable_recursion_pending();
             }
-            if (!(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) && it->is_regular_file())
+            if (!(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) && std::filesystem::is_regular_file(it->path()))
             {
                 files.push_back(it->path());
             }
@@ -12305,10 +12328,9 @@ int CPgpEngine::EncryptFolder(const char* inputDirectory, const char* outputDire
             fs::path output = destination / file.lexically_relative(source);
             output += L".pgp";
             fs::create_directories(output.parent_path());
-            const auto inputUtf8 = file.u8string();
-            const auto outputUtf8 = output.u8string();
-            const int status = encryptFile(reinterpret_cast<const char*>(inputUtf8.c_str()),
-                                           reinterpret_cast<const char*>(outputUtf8.c_str()),
+            const auto inputUtf8 = pathToUtf8(file);
+            const auto outputUtf8 = pathToUtf8(output);
+            const int status = encryptFile(inputUtf8.c_str(), outputUtf8.c_str(),
                                            false, onProgress, progressUserData);
             if (status != NO_ERROR)
             {

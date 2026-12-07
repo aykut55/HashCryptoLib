@@ -101,3 +101,27 @@ msbuild projects\msvc\AppBuilder\AppBuilder.vcxproj /p:Configuration=Release /p:
 doğrulayın (`"correctly unsupported"` değil), ve build çıktısında
 `"Copying the libgcrypt runtime DLLs next to the output executable"` post-build adımının
 çalıştığını (DLL'lerin `.exe` ile aynı klasöre kopyalandığını) kontrol edin.
+
+## C++Builder (Borland/BCC64) import kütüphanesi
+
+MSVC'nin `lib.exe /def:` ile ürettiği `libgcrypt-20-msvc.lib` (standart MS COFF
+import kütüphanesi) ve paketin kendi MinGW/GNU-ar formatlı `libgcrypt-20.lib`'i
+Borland'ın `ilink64`'ü tarafından okunamıyor (`Fatal: Invalid object file '/0'`).
+Borland'ın KENDİ `mkexp.exe` aracı (RAD Studio `bin\` altında, "PE dosyası"
+girdi modu `-p`) doğrudan DLL'in export tablosundan uyumlu bir import kütüphanesi
+üretiyor — `implib.exe`/`impdef.exe` (klasik, 32-bit'e özgü Borland araçları)
+Win64 PE DLL'lerini doğru ayrıştıramıyor, bu yüzden `mkexp` kullanılmalı:
+
+```bat
+cd 3rdParty\libgcryptbundle11241\lib
+"C:\Program Files (x86)\Embarcadero\Studio\<surum>\bin\mkexp.exe" -p libgcrypt-20-bcc64.a ..\bin\libgcrypt-20.dll
+```
+
+Üretilen `libgcrypt-20-bcc64.a` repoya commit edilir (diğer `.lib` dosyalarıyla
+aynı politika). `libgpg-error-0.dll` için ayrı bir import kütüphanesi gerekmiyor
+— `CLibgcryptProvider` bu DLL'in fonksiyonlarını doğrudan çağırmıyor (yalnız
+çalışma zamanında, `libgcrypt-20.dll`'in kendi bağımlılığı olarak yükleniyor).
+`projects/cppbuilder/LibRunner/Main.cpp`'de `#pragma link "libgcrypt-20-bcc64.a"`
+ile referans alınıyor; `LibBuilder.cbproj`/`LibRunner.cbproj`'daki tam kablolama
+için bkz. `projects/cppbuilder/README.md`'deki "libgcrypt'in Borland/BCC64'e
+bağlanması" bölümü.

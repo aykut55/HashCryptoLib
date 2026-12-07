@@ -51,6 +51,7 @@ x64/
 build/
 Build/
 build-*/
+!/3rdParty/openssl402/build-scripts/
 
 # CMake generated files
 CMakeFiles/

@@ -202,6 +202,13 @@
 	/// \details CRYPTOPP_GNU_STYLE_INLINE_ASSEMBLY is defined when neither
 	///  <tt>_MSC_VER</tt> nor <tt>__BORLANDC__</tt> are defined.
 	#define CRYPTOPP_GNU_STYLE_INLINE_ASSEMBLY ...
+#elif defined(__BORLANDC__) && defined(__clang__)
+	// Embarcadero's Clang-enhanced compilers (bcc64, bcc32c) define __BORLANDC__ for
+	// compatibility, but their Microsoft-style "__asm { ... }" block support does not match
+	// classic Borland/MSVC (see cpu.cpp's CPUID64/XGETBV64 usage below, which needs a MASM
+	// companion object classic Borland/MSVC provide but this toolchain does not); their inline
+	// assembly is GCC/Clang-compatible (__asm__(...)), same as any other Clang target.
+	#define CRYPTOPP_GNU_STYLE_INLINE_ASSEMBLY 1
 #elif defined(CRYPTOPP_MSC_VERSION) || defined(__BORLANDC__) || \
 	(defined(CRYPTOPP_WIN32_AVAILABLE) && defined(CRYPTOPP_LLVM_CLANG_VERSION))
 	#define CRYPTOPP_MS_STYLE_INLINE_ASSEMBLY 1
