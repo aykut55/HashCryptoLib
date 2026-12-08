@@ -33,8 +33,29 @@
         <Projects Include="..\LuaSolBuilder\LuaSolBuilder.cbproj">
             <Dependencies/>
         </Projects>
+        <Projects Include="..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\PythonScriptBuilder\PythonScriptBuilder.cbproj">
+            <Dependencies/>
+        </Projects>
         <Projects Include="..\LibRunner\LibRunner.cbproj">
-            <Dependencies>..\LibBuilder\LibBuilder.cbproj;..\Lua547Builder\Lua547Builder.cbproj;..\LuaSolBuilder\LuaSolBuilder.cbproj</Dependencies>
+            <Dependencies>..\LibBuilder\LibBuilder.cbproj;..\Lua547Builder\Lua547Builder.cbproj;..\LuaSolBuilder\LuaSolBuilder.cbproj;..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj;..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj;..\PythonScriptBuilder\PythonScriptBuilder.cbproj</Dependencies>
+        </Projects>
+        <Projects Include="..\LuaSolBuilderDll\LuaSolBuilderDll.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\LuaBridgeLegacyBuilderDll\LuaBridgeLegacyBuilderDll.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\ChaiScriptBuilderDll\ChaiScriptBuilderDll.cbproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="..\PythonScriptBuilderDll\PythonScriptBuilderDll.cbproj">
+            <Dependencies/>
         </Projects>
     </ItemGroup>
     <ProjectExtensions>
@@ -134,6 +155,69 @@
     <Target Name="LuaSolBuilder:Make">
         <MSBuild Projects="..\LuaSolBuilder\LuaSolBuilder.cbproj" Targets="Make"/>
     </Target>
+    <Target Name="LuaBridgeLegacyBuilder">
+        <MSBuild Projects="..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj"/>
+    </Target>
+    <Target Name="LuaBridgeLegacyBuilder:Clean">
+        <MSBuild Projects="..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="LuaBridgeLegacyBuilder:Make">
+        <MSBuild Projects="..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="ChaiScriptBuilder">
+        <MSBuild Projects="..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj"/>
+    </Target>
+    <Target Name="ChaiScriptBuilder:Clean">
+        <MSBuild Projects="..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="ChaiScriptBuilder:Make">
+        <MSBuild Projects="..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="PythonScriptBuilder">
+        <MSBuild Projects="..\PythonScriptBuilder\PythonScriptBuilder.cbproj"/>
+    </Target>
+    <Target Name="PythonScriptBuilder:Clean">
+        <MSBuild Projects="..\PythonScriptBuilder\PythonScriptBuilder.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="PythonScriptBuilder:Make">
+        <MSBuild Projects="..\PythonScriptBuilder\PythonScriptBuilder.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="LuaSolBuilderDll">
+        <MSBuild Projects="..\LuaSolBuilderDll\LuaSolBuilderDll.cbproj"/>
+    </Target>
+    <Target Name="LuaSolBuilderDll:Clean">
+        <MSBuild Projects="..\LuaSolBuilderDll\LuaSolBuilderDll.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="LuaSolBuilderDll:Make">
+        <MSBuild Projects="..\LuaSolBuilderDll\LuaSolBuilderDll.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="LuaBridgeLegacyBuilderDll">
+        <MSBuild Projects="..\LuaBridgeLegacyBuilderDll\LuaBridgeLegacyBuilderDll.cbproj"/>
+    </Target>
+    <Target Name="LuaBridgeLegacyBuilderDll:Clean">
+        <MSBuild Projects="..\LuaBridgeLegacyBuilderDll\LuaBridgeLegacyBuilderDll.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="LuaBridgeLegacyBuilderDll:Make">
+        <MSBuild Projects="..\LuaBridgeLegacyBuilderDll\LuaBridgeLegacyBuilderDll.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="ChaiScriptBuilderDll">
+        <MSBuild Projects="..\ChaiScriptBuilderDll\ChaiScriptBuilderDll.cbproj"/>
+    </Target>
+    <Target Name="ChaiScriptBuilderDll:Clean">
+        <MSBuild Projects="..\ChaiScriptBuilderDll\ChaiScriptBuilderDll.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="ChaiScriptBuilderDll:Make">
+        <MSBuild Projects="..\ChaiScriptBuilderDll\ChaiScriptBuilderDll.cbproj" Targets="Make"/>
+    </Target>
+    <Target Name="PythonScriptBuilderDll">
+        <MSBuild Projects="..\PythonScriptBuilderDll\PythonScriptBuilderDll.cbproj"/>
+    </Target>
+    <Target Name="PythonScriptBuilderDll:Clean">
+        <MSBuild Projects="..\PythonScriptBuilderDll\PythonScriptBuilderDll.cbproj" Targets="Clean"/>
+    </Target>
+    <Target Name="PythonScriptBuilderDll:Make">
+        <MSBuild Projects="..\PythonScriptBuilderDll\PythonScriptBuilderDll.cbproj" Targets="Make"/>
+    </Target>
     <Target Name="LibRunner">
         <MSBuild Projects="..\LibRunner\LibRunner.cbproj"/>
     </Target>
@@ -143,14 +227,21 @@
     <Target Name="LibRunner:Make">
         <MSBuild Projects="..\LibRunner\LibRunner.cbproj" Targets="Make"/>
     </Target>
+    <!-- Faz D (2026-12-08): sira dogru bagimlilik sirasiyla yeniden duzenlendi, bir projenin
+         kendi ProjectReference'lari komut satiri msbuild'de OTOMATIK derlenmiyor (bkz. Faz B'nin
+         kendi bulgusu), bu yuzden CallTarget listesi burada BAGIMLILIKTAN-ONCE-SONRA siralaniyor:
+         3rdParty sarmalayicilari -> LibBuilder -> scripting motorlari (yerel + Dll varyantlari) ->
+         DllBuilder/LibRunner/DllRunner (bunlari TUKETEN projeler) -> AppBuilder (kendi .cpp'lerini
+         DOGRUDAN derliyor, ayni sarmalayicilara bagli) -> AppRunner (kardes exe'leri TUKETIYOR,
+         en son). -->
     <Target Name="Build">
-        <CallTarget Targets="AppBuilder;AppRunner;DllBuilder;DllRunner;OpenSslBuilder;CryptoPPBuilder;Libssh2Builder;LibBuilder;Lua547Builder;LuaSolBuilder;LibRunner"/>
+        <CallTarget Targets="OpenSslBuilder;CryptoPPBuilder;Libssh2Builder;LibBuilder;Lua547Builder;LuaSolBuilder;LuaBridgeLegacyBuilder;ChaiScriptBuilder;PythonScriptBuilder;LuaSolBuilderDll;LuaBridgeLegacyBuilderDll;ChaiScriptBuilderDll;PythonScriptBuilderDll;DllBuilder;LibRunner;DllRunner;AppBuilder;AppRunner"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="AppBuilder:Clean;AppRunner:Clean;DllBuilder:Clean;DllRunner:Clean;OpenSslBuilder:Clean;CryptoPPBuilder:Clean;Libssh2Builder:Clean;LibBuilder:Clean;Lua547Builder:Clean;LuaSolBuilder:Clean;LibRunner:Clean"/>
+        <CallTarget Targets="OpenSslBuilder:Clean;CryptoPPBuilder:Clean;Libssh2Builder:Clean;LibBuilder:Clean;Lua547Builder:Clean;LuaSolBuilder:Clean;LuaBridgeLegacyBuilder:Clean;ChaiScriptBuilder:Clean;PythonScriptBuilder:Clean;LuaSolBuilderDll:Clean;LuaBridgeLegacyBuilderDll:Clean;ChaiScriptBuilderDll:Clean;PythonScriptBuilderDll:Clean;DllBuilder:Clean;LibRunner:Clean;DllRunner:Clean;AppBuilder:Clean;AppRunner:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="AppBuilder:Make;AppRunner:Make;DllBuilder:Make;DllRunner:Make;OpenSslBuilder:Make;CryptoPPBuilder:Make;Libssh2Builder:Make;LibBuilder:Make;Lua547Builder:Make;LuaSolBuilder:Make;LibRunner:Make"/>
+        <CallTarget Targets="OpenSslBuilder:Make;CryptoPPBuilder:Make;Libssh2Builder:Make;LibBuilder:Make;Lua547Builder:Make;LuaSolBuilder:Make;LuaBridgeLegacyBuilder:Make;ChaiScriptBuilder:Make;PythonScriptBuilder:Make;LuaSolBuilderDll:Make;LuaBridgeLegacyBuilderDll:Make;ChaiScriptBuilderDll:Make;PythonScriptBuilderDll:Make;DllBuilder:Make;LibRunner:Make;DllRunner:Make;AppBuilder:Make;AppRunner:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>

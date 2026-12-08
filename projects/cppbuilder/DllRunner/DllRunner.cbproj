@@ -97,6 +97,9 @@
         <CppCompile Include="..\..\..\src\DllLoader\CryptoApiDllLoader.cpp">
             <BuildOrder>1</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\Cli\CommandLineParser.cpp">
+            <BuildOrder>12</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\Utils\Utils.cpp">
             <BuildOrder>2</BuildOrder>
         </CppCompile>

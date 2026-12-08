@@ -109,6 +109,9 @@
         <CppCompile Include="..\..\..\src\CryptoApi.cpp">
             <BuildOrder>1</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\Cli\CommandLineParser.cpp">
+            <BuildOrder>56</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\CryptoApiFactory.cpp">
             <BuildOrder>24</BuildOrder>
         </CppCompile>

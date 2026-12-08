@@ -37,6 +37,8 @@
 
 #include "DllLoader/CryptoApiDllLoader.h"
 #include "Utils/Utils.h"
+#include "Cli/CommandLineParser.h"
+#include <shellapi.h>
 
 #include "Scripts/ScriptCryptoApiDll.h"
 #include "Scripts/ScriptPgpEngineDll.h"
@@ -1753,7 +1755,1213 @@ int runAllTests()
     return 0;
 }
 
+
+// Real Unicode command-line args (excludes argv[0]), converted to UTF-8 -- same reasoning as
+// AppBuilder/Main.cpp's own identical helper.
+std::vector<std::string> getUtf8CommandLineArgs()
+{
+    std::vector<std::string> result;
+    int argc = 0;
+    LPWSTR* argvW = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argvW == nullptr)
+    {
+        return result;
+    }
+
+    for (int i = 1; i < argc; ++i)
+    {
+        const int utf8Size = WideCharToMultiByte(CP_UTF8, 0, argvW[i], -1, nullptr, 0, nullptr, nullptr);
+        if (utf8Size <= 0)
+        {
+            continue;
+        }
+        std::vector<char> buffer(static_cast<std::size_t>(utf8Size));
+        WideCharToMultiByte(CP_UTF8, 0, argvW[i], -1, buffer.data(), utf8Size, nullptr, nullptr);
+        result.emplace_back(buffer.data());
+    }
+
+    LocalFree(argvW);
+    return result;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionHash(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ICryptoApi* pCryptoApi)
+{
+    const std::string input = parser.GetString("input", "");
+
+    unsigned char digest[64];
+    int digestSize = 0;
+    const int status = pCryptoApi->ComputeHashString( input.c_str(), static_cast<int>(input.size()),
+                                                      sizeof(digest), digest, &digestSize, nullptr, nullptr);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ComputeHashString failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    char hexOut[160];
+    int hexOutSize = 0;
+    CryptoApiNS::CUtils::HexEncode(digest, digestSize, false, sizeof(hexOut), hexOut, &hexOutSize);
+    std::cout << std::string(hexOut, static_cast<std::size_t>(hexOutSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionEncryptString(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ICryptoApi* pCryptoApi)
+{
+    const std::string password = parser.GetString("password", "");
+    const std::string input = parser.GetString("input", "");
+
+    unsigned char cipherBuffer[8192];
+    int cipherSize = 0;
+    const int status = pCryptoApi->EncryptString( password.c_str(), static_cast<int>(password.size()),
+                                                  input.c_str(), static_cast<int>(input.size()),
+                                                  sizeof(cipherBuffer), cipherBuffer, &cipherSize, nullptr, nullptr);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "EncryptString failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    char base64Out[16384];
+    int base64OutSize = 0;
+    CryptoApiNS::CUtils::Base64Encode(cipherBuffer, cipherSize, sizeof(base64Out), base64Out, &base64OutSize);
+    std::cout << std::string(base64Out, static_cast<std::size_t>(base64OutSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionDecryptString(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ICryptoApi* pCryptoApi)
+{
+    const std::string password = parser.GetString("password", "");
+    const std::string input = parser.GetString("input", "");
+
+    unsigned char cipherBuffer[8192];
+    int cipherSize = 0;
+    if (CryptoApiNS::CUtils::Base64Decode( input.c_str(), static_cast<int>(input.size()),
+                                          sizeof(cipherBuffer), cipherBuffer, &cipherSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "Base64Decode of -input failed" << std::endl;
+        return 1;
+    }
+
+    char plainBuffer[8192];
+    int plainSize = 0;
+    const int status = pCryptoApi->DecryptString( password.c_str(), static_cast<int>(password.size()),
+                                                  cipherBuffer, cipherSize,
+                                                  sizeof(plainBuffer), plainBuffer, &plainSize, nullptr, nullptr);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "DecryptString failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    std::cout << std::string(plainBuffer, static_cast<std::size_t>(plainSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpRoundtrip(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngine* pPgpEngine)
+{
+    const std::string userId = parser.GetString("userid", "CLI Test <cli-test@example.com>");
+    const std::string password = parser.GetString("password", "");
+    const std::string message = parser.GetString("message", "");
+
+    int status = pPgpEngine->GenerateKeyPair( userId.c_str(), static_cast<int>(userId.size()),
+                                              password.c_str(), static_cast<int>(password.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "GenerateKeyPair failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    char pubKeyArmored[16384];
+    int pubKeySize = 0;
+    status = pPgpEngine->ExportPublicKeyArmored(sizeof(pubKeyArmored), pubKeyArmored, &pubKeySize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExportPublicKeyArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    status = pPgpEngine->ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(pubKeyArmored), pubKeySize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ImportPeerPublicKey failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    char encryptedArmored[16384];
+    int encryptedSize = 0;
+    status = pPgpEngine->EncryptStringArmored( message.c_str(), static_cast<int>(message.size()),
+                                               sizeof(encryptedArmored), encryptedArmored, &encryptedSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "EncryptStringArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    unsigned char decryptedBuffer[16384];
+    int decryptedSize = 0;
+    status = pPgpEngine->DecryptStringArmored( password.c_str(), static_cast<int>(password.size()),
+                                              encryptedArmored, encryptedSize,
+                                              sizeof(decryptedBuffer), decryptedBuffer, &decryptedSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "DecryptStringArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    const std::string decryptedText(reinterpret_cast<const char*>(decryptedBuffer), static_cast<std::size_t>(decryptedSize));
+    std::cout << decryptedText << std::endl;
+    return (decryptedText == message) ? 0 : 5;
+}
+// -----------------------------------------------------------------------------
+
+// gpg.exe-style discrete PGP commands, DLL-hosted variant -- same action set/semantics as
+// AppBuilder/Main.cpp's own copy of these 8 functions (see its own header comment for the full
+// rationale), dispatching through IPgpEngineWrapper* obtained via CCryptoApiDllLoader instead of an
+// in-process CPgpEngineWrapper. pgpKeyHomeDefault/setUpPgpWrapper below mirror AppBuilder's exactly.
+const char* pgpKeyHomeDefault = ".\\pgp-keyhome";
+
+bool setUpPgpWrapper(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper, std::string& keyHomeOut)
+{
+    keyHomeOut = parser.GetString("keyhome", pgpKeyHomeDefault);
+    if (pWrapper->SetHomeDir(keyHomeOut.c_str(), static_cast<int>(keyHomeOut.size())) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SetHomeDir(" << keyHomeOut << ") failed" << std::endl;
+        return false;
+    }
+    if (!pWrapper->IsGnuPgAvailable())
+    {
+        std::cerr << "GnuPG (gpg.exe) not found on this machine -- pgp-* actions need a real, "
+                     "locally installed GnuPG/Gpg4win" << std::endl;
+        return false;
+    }
+    const std::string cipher = parser.GetString("cipher", "");
+    if (!cipher.empty() && pWrapper->SetCipherPreference(cipher.c_str(), static_cast<int>(cipher.size())) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SetCipherPreference(" << cipher << ") failed" << std::endl;
+        return false;
+    }
+    return true;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpCheck(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    const std::string keyHome = parser.GetString("keyhome", pgpKeyHomeDefault);
+    if (pWrapper->SetHomeDir(keyHome.c_str(), static_cast<int>(keyHome.size())) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SetHomeDir(" << keyHome << ") failed" << std::endl;
+        return 1;
+    }
+    const bool available = pWrapper->IsGnuPgAvailable();
+    std::cout << (available ? "GnuPG available: yes" : "GnuPG available: no") << std::endl;
+    return available ? 0 : 6;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpGenKey(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+
+    const std::string userId = parser.GetString("userid", "CLI Test <cli-test@example.com>");
+    const std::string password = parser.GetString("password", "");
+    const int status = pWrapper->GenerateKeyPair( userId.c_str(), static_cast<int>(userId.size()),
+                                                  password.c_str(), static_cast<int>(password.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "GenerateKeyPair failed, status=" << status << std::endl;
+        return 1;
+    }
+
+    char keyId[32];
+    pWrapper->GetKeyId(keyId, sizeof(keyId));
+    std::cout << "OK, key id: " << keyId << " (keyhome: " << keyHome << ")" << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpListKeys(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+
+    char listing[16384];
+    int listingSize = 0;
+    const int status = pWrapper->GetKeyringListing(sizeof(listing), listing, &listingSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "GetKeyringListing failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(listing, static_cast<std::size_t>(listingSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpExportKey(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- no (or more than one) identity in keyhome " << keyHome << std::endl;
+        return 1;
+    }
+
+    char armored[16384];
+    int armoredSize = 0;
+    const int status = pWrapper->ExportPublicKeyArmored(sizeof(armored), armored, &armoredSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExportPublicKeyArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(armored, static_cast<std::size_t>(armoredSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpFingerprint(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- no (or more than one) identity in keyhome " << keyHome << std::endl;
+        return 1;
+    }
+
+    char fingerprint[64];
+    const int status = pWrapper->GetKeyFingerprint(fingerprint, sizeof(fingerprint));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "GetKeyFingerprint failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << fingerprint << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpListPackets(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+
+    const std::string input = parser.GetString("input", "");
+    char listing[16384];
+    int listingSize = 0;
+    const int status = pWrapper->GetPacketListing( reinterpret_cast<const unsigned char*>(input.c_str()), static_cast<int>(input.size()),
+                                                   sizeof(listing), listing, &listingSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "GetPacketListing failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(listing, static_cast<std::size_t>(listingSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSendKey(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+    const std::string keyserver = parser.GetString("keyserver", "hkps://keys.openpgp.org");
+    const int status = pWrapper->SendKey(keyserver.c_str(), static_cast<int>(keyserver.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SendKey failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, sent to " << keyserver << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpReceiveKey(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    const std::string keyserver = parser.GetString("keyserver", "hkps://keys.openpgp.org");
+    const std::string keyId = parser.GetString("keyid", "");
+    const int status = pWrapper->ReceiveKey( keyserver.c_str(), static_cast<int>(keyserver.size()),
+                                            keyId.c_str(), static_cast<int>(keyId.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ReceiveKey failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, received " << keyId << " from " << keyserver << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSearchKey(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    const std::string query = parser.GetString("query", "");
+    if (query.empty())
+    {
+        std::cerr << "pgp-search-key requires -query TEXT" << std::endl;
+        return 1;
+    }
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    const std::string keyserver = parser.GetString("keyserver", "hkps://keys.openpgp.org");
+    std::vector<char> results(4096);
+    int length = 0;
+    auto search = [&]()
+    {
+        return pWrapper->SearchKeys(keyserver.c_str(), static_cast<int>(keyserver.size()),
+                                  query.c_str(), static_cast<int>(query.size()),
+                                  static_cast<int>(results.size()), results.data(), &length);
+    };
+    int status = search();
+    if (status == CryptoApiNS::BUFFER_TOO_SMALL)
+    {
+        results.resize(length);
+        status = search();
+    }
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SearchKeys failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout.write(results.data(), length);
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpRefreshKeys(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    const std::string keyserver = parser.GetString("keyserver", "hkps://keys.openpgp.org");
+    const int status = pWrapper->RefreshKeys(keyserver.c_str(), static_cast<int>(keyserver.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "RefreshKeys failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, refreshed from " << keyserver << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpEncrypt(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    char armoredPub[16384];
+    int armoredPubSize = 0;
+    if (pWrapper->ExportPublicKeyArmored(sizeof(armoredPub), armoredPub, &armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExportPublicKeyArmored failed" << std::endl;
+        return 1;
+    }
+    if (pWrapper->ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(armoredPub), armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ImportPeerPublicKey(self) failed" << std::endl;
+        return 1;
+    }
+
+    const std::string input = parser.GetString("input", "");
+    char encrypted[16384];
+    int encryptedSize = 0;
+    const int status = pWrapper->EncryptStringArmored( input.c_str(), static_cast<int>(input.size()),
+                                                        sizeof(encrypted), encrypted, &encryptedSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "EncryptStringArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(encrypted, static_cast<std::size_t>(encryptedSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSignEncrypt(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    char armoredPub[16384];
+    int armoredPubSize = 0;
+    if (pWrapper->ExportPublicKeyArmored(sizeof(armoredPub), armoredPub, &armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExportPublicKeyArmored failed" << std::endl;
+        return 1;
+    }
+    if (pWrapper->ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(armoredPub), armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ImportPeerPublicKey(self) failed" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string input = parser.GetString("input", "");
+    char encrypted[16384];
+    int encryptedSize = 0;
+    const int status = pWrapper->EncryptAndSignStringArmored( password.c_str(), static_cast<int>(password.size()),
+                                                              input.c_str(), static_cast<int>(input.size()),
+                                                              sizeof(encrypted), encrypted, &encryptedSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "EncryptAndSignStringArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(encrypted, static_cast<std::size_t>(encryptedSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpDecrypt(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string input = parser.GetString("input", "");
+    unsigned char plainBuffer[16384];
+    int plainSize = 0;
+    const int status = pWrapper->DecryptStringArmored( password.c_str(), static_cast<int>(password.size()),
+                                                        input.c_str(), static_cast<int>(input.size()),
+                                                        sizeof(plainBuffer), plainBuffer, &plainSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "DecryptStringArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(reinterpret_cast<const char*>(plainBuffer), static_cast<std::size_t>(plainSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpDecryptVerify(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    char armoredPub[16384];
+    int armoredPubSize = 0;
+    if (pWrapper->ExportPublicKeyArmored(sizeof(armoredPub), armoredPub, &armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExportPublicKeyArmored failed" << std::endl;
+        return 1;
+    }
+    if (pWrapper->ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(armoredPub), armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ImportPeerPublicKey(self) failed" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string input = parser.GetString("input", "");
+    unsigned char plainBuffer[16384];
+    int plainSize = 0;
+    bool isSignatureValid = false;
+    const int status = pWrapper->DecryptAndVerifyStringArmored( password.c_str(), static_cast<int>(password.size()),
+                                                                input.c_str(), static_cast<int>(input.size()),
+                                                                sizeof(plainBuffer), plainBuffer, &plainSize, &isSignatureValid);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "DecryptAndVerifyStringArmored failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(reinterpret_cast<const char*>(plainBuffer), static_cast<std::size_t>(plainSize)) << std::endl;
+    std::cerr << "signature: " << (isSignatureValid ? "VALID" : "INVALID") << std::endl;
+    return isSignatureValid ? 0 : 7;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSign(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string input = parser.GetString("input", "");
+    char clearSigned[16384];
+    int clearSignedSize = 0;
+    const int status = pWrapper->ClearSignString( password.c_str(), static_cast<int>(password.size()),
+                                                   input.c_str(), static_cast<int>(input.size()),
+                                                   sizeof(clearSigned), clearSigned, &clearSignedSize);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ClearSignString failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(clearSigned, static_cast<std::size_t>(clearSignedSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpVerify(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    char armoredPub[16384];
+    int armoredPubSize = 0;
+    if (pWrapper->ExportPublicKeyArmored(sizeof(armoredPub), armoredPub, &armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExportPublicKeyArmored failed" << std::endl;
+        return 1;
+    }
+    if (pWrapper->ImportPeerPublicKey(reinterpret_cast<const unsigned char*>(armoredPub), armoredPubSize) != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ImportPeerPublicKey(self) failed" << std::endl;
+        return 1;
+    }
+
+    const std::string input = parser.GetString("input", "");
+    bool isValid = false;
+    const int status = pWrapper->VerifyClearSignedString(input.c_str(), static_cast<int>(input.size()), &isValid);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "VerifyClearSignedString failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << (isValid ? "VALID" : "INVALID") << std::endl;
+    return isValid ? 0 : 7;
+}
+// -----------------------------------------------------------------------------
+
+// 4a: multi-UID/multi-subkey -- gpg --edit-key adduid/deluid/addkey/expire/primary/passwd parity,
+// DLL-hosted variant -- same action set/semantics as AppBuilder/Main.cpp's own copy of these 7
+// functions, dispatching through IPgpEngineWrapper* instead of an in-process CPgpEngineWrapper.
+
+int runCliActionPgpAddUid(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string userId = parser.GetString("userid", "");
+    const bool makePrimary = parser.HasFlag("makeprimary");
+    const int status = pWrapper->AddUserId( password.c_str(), static_cast<int>(password.size()),
+                                           userId.c_str(), static_cast<int>(userId.size()), makePrimary);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "AddUserId failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, added UID: " << userId << (makePrimary ? " (primary)" : "") << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpRevokeUid(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string userId = parser.GetString("userid", "");
+    const int status = pWrapper->RevokeUserId( password.c_str(), static_cast<int>(password.size()),
+                                              userId.c_str(), static_cast<int>(userId.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "RevokeUserId failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, revoked UID: " << userId << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSetPrimaryUid(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string userId = parser.GetString("userid", "");
+    const int status = pWrapper->SetPrimaryUserId( password.c_str(), static_cast<int>(password.size()),
+                                                   userId.c_str(), static_cast<int>(userId.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SetPrimaryUserId failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, primary UID is now: " << userId << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpAddKey(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const std::string usage = parser.GetString("usage", "encrypt");
+    const unsigned int expirationSeconds = static_cast<unsigned int>(parser.GetInt("expire", 0));
+    const int status = pWrapper->AddSubkey( password.c_str(), static_cast<int>(password.size()),
+                                           usage.c_str(), static_cast<int>(usage.size()), expirationSeconds);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "AddSubkey failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, added subkey (usage=" << usage << ")" << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSetExpire(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string password = parser.GetString("password", "");
+    const unsigned int expirationSeconds = static_cast<unsigned int>(parser.GetInt("expire", 0));
+    const std::string subkeyFpr = parser.GetString("subkeyfpr", "");
+    const int status = pWrapper->SetKeyExpiration( password.c_str(), static_cast<int>(password.size()), expirationSeconds,
+                                                   subkeyFpr.empty() ? nullptr : subkeyFpr.c_str(), static_cast<int>(subkeyFpr.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SetKeyExpiration failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, expiration set to " << expirationSeconds << "s"
+               << (subkeyFpr.empty() ? " (primary key)" : (" (subkey " + subkeyFpr + ")")) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpChangePassword(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string oldPassword = parser.GetString("password", "");
+    const std::string newPassword = parser.GetString("newpassword", "");
+    const int status = pWrapper->ChangePassword( oldPassword.c_str(), static_cast<int>(oldPassword.size()),
+                                                newPassword.c_str(), static_cast<int>(newPassword.size()));
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ChangePassword failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, passphrase changed" << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionPgpSetKeyDisabled(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::IPgpEngineWrapper* pWrapper)
+{
+    std::string keyHome;
+    if (!setUpPgpWrapper(parser, pWrapper, keyHome))
+    {
+        return 6;
+    }
+    if (pWrapper->LoadOwnIdentity() != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "LoadOwnIdentity failed -- run pgp-gen-key on this keyhome first" << std::endl;
+        return 1;
+    }
+
+    const std::string disabledStr = parser.GetString("disabled", "true");
+    const bool disabled = (disabledStr == "true" || disabledStr == "1" || disabledStr == "yes");
+    const int status = pWrapper->SetKeyDisabled(disabled);
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SetKeyDisabled failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, key disabled=" << (disabled ? "true" : "false") << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+// SSH (CSshManager, libssh2-backed, Plan.md §27 v1 scope), DLL-hosted variant -- same shape as
+// AppBuilder/Main.cpp's own copy of these functions, dispatching through ISshManager* obtained via
+// CCryptoApiDllLoader instead of an in-process CSshManager. Each action is a single bundled
+// connect -> (optional authenticate) -> operate -> disconnect call, since a session cannot persist
+// across separate CLI invocations the way a pgp-* keyhome does.
+
+bool setUpSshConnection(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ISshManager* pSshManager, const bool authenticate)
+{
+    const std::string host = parser.GetString("host", "");
+    if (host.empty())
+    {
+        std::cerr << "-host is required" << std::endl;
+        return false;
+    }
+    const unsigned short port = static_cast<unsigned short>(parser.GetInt("port", 22));
+    const unsigned int timeoutMs = static_cast<unsigned int>(parser.GetInt("timeout", 10000));
+    const int connectStatus = pSshManager->Connect(host.c_str(), static_cast<int>(host.size()), port, timeoutMs);
+    if (connectStatus != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "Connect to " << host << ":" << port << " failed, status=" << connectStatus << std::endl;
+        return false;
+    }
+
+    if (!authenticate)
+    {
+        return true;
+    }
+
+    const std::string user = parser.GetString("user", "");
+    if (user.empty())
+    {
+        std::cerr << "-user is required" << std::endl;
+        return false;
+    }
+    const std::string password = parser.GetString("password", "");
+    const std::string keyFile = parser.GetString("keyfile", "");
+    int authStatus = CryptoApiNS::UNEXPECTED_ERROR;
+    if (!keyFile.empty())
+    {
+        const std::string pubKeyFile = parser.GetString("pubkeyfile", "");
+        const std::string passphrase = parser.GetString("passphrase", "");
+        authStatus = pSshManager->AuthenticatePublicKey( user.c_str(), static_cast<int>(user.size()),
+                                                        pubKeyFile.empty() ? nullptr : pubKeyFile.c_str(), static_cast<int>(pubKeyFile.size()),
+                                                        keyFile.c_str(), static_cast<int>(keyFile.size()),
+                                                        passphrase.empty() ? nullptr : passphrase.c_str(), static_cast<int>(passphrase.size()));
+    }
+    else if (!password.empty())
+    {
+        authStatus = pSshManager->AuthenticatePassword(user.c_str(), static_cast<int>(user.size()), password.c_str(), static_cast<int>(password.size()));
+    }
+    else
+    {
+        std::cerr << "-password or -keyfile is required" << std::endl;
+        return false;
+    }
+    if (authStatus != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "Authentication for " << user << " failed, status=" << authStatus << std::endl;
+        return false;
+    }
+    return true;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionSshFingerprint(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ISshManager* pSshManager)
+{
+    if (!setUpSshConnection(parser, pSshManager, false))
+    {
+        return 6;
+    }
+    char fingerprintBuffer[128];
+    int fingerprintSize = 0;
+    const int status = pSshManager->GetHostKeyFingerprint(sizeof(fingerprintBuffer), fingerprintBuffer, &fingerprintSize);
+    pSshManager->Disconnect();
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "GetHostKeyFingerprint failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(fingerprintBuffer, static_cast<std::size_t>(fingerprintSize)) << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionSshExec(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ISshManager* pSshManager)
+{
+    if (!setUpSshConnection(parser, pSshManager, true))
+    {
+        return 6;
+    }
+    const std::string command = parser.GetString("command", "");
+    char stdoutBuffer[16384];
+    int stdoutSize = 0;
+    char stderrBuffer[16384];
+    int stderrSize = 0;
+    int exitStatus = -1;
+    const int status = pSshManager->ExecuteCommand( command.c_str(), static_cast<int>(command.size()),
+                                                   sizeof(stdoutBuffer), stdoutBuffer, &stdoutSize,
+                                                   sizeof(stderrBuffer), stderrBuffer, &stderrSize, &exitStatus);
+    pSshManager->Disconnect();
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "ExecuteCommand failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << std::string(stdoutBuffer, static_cast<std::size_t>(stdoutSize));
+    std::cerr << std::string(stderrBuffer, static_cast<std::size_t>(stderrSize));
+    std::cerr << "exit status: " << exitStatus << std::endl;
+    return exitStatus;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionSshUpload(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ISshManager* pSshManager)
+{
+    if (!setUpSshConnection(parser, pSshManager, true))
+    {
+        return 6;
+    }
+    const std::string localPath = parser.GetString("local", "");
+    const std::string remotePath = parser.GetString("remote", "");
+    const int status = pSshManager->SftpUploadFile( localPath.c_str(), static_cast<int>(localPath.size()),
+                                                   remotePath.c_str(), static_cast<int>(remotePath.size()));
+    pSshManager->Disconnect();
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SftpUploadFile failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, uploaded " << localPath << " -> " << remotePath << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+int runCliActionSshDownload(const CryptoApiNS::CCommandLineParser& parser, CryptoApiNS::ISshManager* pSshManager)
+{
+    if (!setUpSshConnection(parser, pSshManager, true))
+    {
+        return 6;
+    }
+    const std::string remotePath = parser.GetString("remote", "");
+    const std::string localPath = parser.GetString("local", "");
+    const int status = pSshManager->SftpDownloadFile( remotePath.c_str(), static_cast<int>(remotePath.size()),
+                                                     localPath.c_str(), static_cast<int>(localPath.size()));
+    pSshManager->Disconnect();
+    if (status != CryptoApiNS::NO_ERROR)
+    {
+        std::cerr << "SftpDownloadFile failed, status=" << status << std::endl;
+        return 1;
+    }
+    std::cout << "OK, downloaded " << remotePath << " -> " << localPath << std::endl;
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+// Defined at the bottom of this file (it's the exact sequence main() always ran unconditionally
+// before the CLI existed -- DLL load, native ICryptoApiTester suite, all 5 script engines' own
+// demo/test suites). Forward-declared here so runCliMode's "run-tests" action can reach it without
+// reordering that huge block.
+int runAllTests();
+// -----------------------------------------------------------------------------
+
+// gpg.exe-style self-documentation ("gpg --dump-options"/"gpg --help") -- unlike the error path
+// below (which only lists bare action NAMES), this also shows each action's expected arguments, so
+// it doubles as this CLI's own usage reference. No DLL needed, same reasoning as "run-tests" below.
+int runCliActionListActions(void)
+{
+    std::cout <<
+        "Desteklenen -action degerleri:\n"
+        "\n"
+        "Genel:\n"
+        "  version                                        (arg yok)\n"
+        "  list-actions                                    (arg yok, bu liste)\n"
+        "  run-tests                                       (arg yok -- tam test suite'i kosturur)\n"
+        "  hash                    -input TEXT\n"
+        "  encrypt-string          -password X -input TEXT\n"
+        "  decrypt-string          -password X -input BASE64\n"
+        "\n"
+        "PGP (IPgpEngine, DLL uzerinden, tek process icinde bundled demo):\n"
+        "  pgp-roundtrip           [-userid ID] -password X -message TEXT\n"
+        "\n"
+        "PGP (IPgpEngineWrapper, DLL uzerinden, gpg.exe benzeri, kalici -keyhome ile ayri invocation'lar arasi):\n"
+        "  pgp-check               [-keyhome DIR]\n"
+        "  pgp-gen-key             [-keyhome DIR] [-userid ID] -password X\n"
+        "  pgp-list-keys           [-keyhome DIR]\n"
+        "  pgp-export-key          [-keyhome DIR]\n"
+        "  pgp-fingerprint         [-keyhome DIR]                       (tam 40 hex karakterlik RFC4880 fingerprint)\n"
+        "  pgp-list-packets        [-keyhome DIR] -input TEXT/ARMORED    (gpg --list-packets tarzi tam paket dokumu, envelope-only)\n"
+        "  pgp-send-key            [-keyhome DIR] [-keyserver URL]       (kendi public key'i keyserver'a yukler)\n"
+        "  pgp-search-key          [-keyhome DIR] [-keyserver URL] -query TEXT\n"
+        "  pgp-recv-key            [-keyhome DIR] [-keyserver URL] -keyid ID  (keyserver'dan public key indirir/import eder)\n"
+        "  pgp-refresh-keys        [-keyhome DIR] [-keyserver URL]       (keyring'deki tum anahtarlari keyserver'dan tazeler)\n"
+        "  pgp-encrypt             [-keyhome DIR] [-cipher NAME] -password X -input TEXT\n"
+        "  pgp-decrypt             [-keyhome DIR] -password X -input ARMORED\n"
+        "  pgp-sign                [-keyhome DIR] -password X -input TEXT\n"
+        "  pgp-verify              [-keyhome DIR] -input ARMORED\n"
+        "  pgp-sign-encrypt        [-keyhome DIR] [-cipher NAME] -password X -input TEXT   (tek gpg cagrisinda birlesik sign+encrypt)\n"
+        "  pgp-decrypt-verify      [-keyhome DIR] -password X -input ARMORED                (gomulu imzayi ister/dogrular; imzasizsa hata)\n"
+        "\n"
+        "PGP 4a -- multi-UID/multi-subkey (gpg --edit-key adduid/deluid/addkey/expire/primary/passwd parity, IPgpEngineWrapper):\n"
+        "  pgp-add-uid             [-keyhome DIR] -userid \"Yeni <email>\" [-makeprimary] -password X\n"
+        "  pgp-revoke-uid          [-keyhome DIR] -userid \"Mevcut <email>\" -password X\n"
+        "  pgp-set-primary-uid     [-keyhome DIR] -userid \"Mevcut <email>\" -password X\n"
+        "  pgp-add-key             [-keyhome DIR] -usage encrypt|sign|auth[,...] [-expire SANIYE] -password X\n"
+        "  pgp-set-expire          [-keyhome DIR] -expire SANIYE [-subkeyfpr FPR] -password X    (FPR verilmezse ana anahtar)\n"
+        "  pgp-change-password     [-keyhome DIR] -password ESKI -newpassword YENI\n"
+        "  pgp-set-key-disabled    [-keyhome DIR] -disabled true|false                           (sadece lokal keyring bayragi)\n"
+        "\n"
+        "-keyhome varsayilani: .\\pgp-keyhome (verilmezse). [] iceki argumanlar opsiyonel (kendi varsayilanlari var).\n"
+        "-cipher (ornek: AES256, AES192, AES, 3DES) her pgp-* aksiyonuna verilebilir (--personal-cipher-preferences), sadece encrypt/encrypt-symmetric'i etkiler.\n"
+        "-keyserver varsayilani: hkps://keys.openpgp.org (verilmezse). pgp-send-key/pgp-recv-key/pgp-refresh-keys gercek ag istegi atar (dirmngr).\n"
+        "\n"
+        "SSH (ISshManager, DLL uzerinden, libssh2 tabanli, Plan.md §27 v1 kapsami -- her aksiyon kendi icinde connect+auth+islem+disconnect yapan tek bir bagli cagri, kalici bir keyhome kavrami yok):\n"
+        "  ssh-fingerprint         -host HOST [-port PORT=22] [-timeout MS=10000]\n"
+        "  ssh-exec                -host HOST [-port PORT=22] -user USER (-password X | -keyfile YOL [-pubkeyfile YOL] [-passphrase X]) -command \"komut\" [-timeout MS]\n"
+        "  ssh-upload               -host HOST [-port PORT=22] -user USER (-password X | -keyfile YOL [...]) -local YOL -remote YOL [-timeout MS]\n"
+        "  ssh-download             -host HOST [-port PORT=22] -user USER (-password X | -keyfile YOL [...]) -remote YOL -local YOL [-timeout MS]\n";
+    return 0;
+}
+// -----------------------------------------------------------------------------
+
+// Loads CryptoAPI.dll just long enough to dispatch one CLI action, then unloads -- entirely
+// separate from the huge script-engine/test-suite flow below, gated purely on argc (see main()).
+int runCliMode(const CryptoApiNS::CCommandLineParser& parser)
+{
+    const std::string action = parser.GetString("action", "");
+    if (action == "run-tests")
+    {
+        return runAllTests();
+    }
+    if (action == "list-actions")
+    {
+        return runCliActionListActions();
+    }
+
+    CryptoApiNS::CCryptoApiDllLoader dllLoader;
+    dllLoader.SetFileName("DllBuilder.dll");
+    if (!dllLoader.LoadLibrary() || !dllLoader.IsLoaded())
+    {
+        std::cerr << "Failed to load DllBuilder.dll" << std::endl;
+        return 3;
+    }
+
+    int result = 2;
+
+    if (action == "version")
+    {
+        CryptoApiNS::ICryptoApi* pCryptoApi = dllLoader.GetCryptoApiObject();
+        if (pCryptoApi != nullptr)
+        {
+            std::cout << pCryptoApi->GetVersion() << std::endl;
+            dllLoader.DestroyCryptoApiObject(pCryptoApi);
+            result = 0;
+        }
+    }
+    else if (action == "hash" || action == "encrypt-string" || action == "decrypt-string")
+    {
+        CryptoApiNS::ICryptoApi* pCryptoApi = dllLoader.GetCryptoApiObject();
+        if (pCryptoApi != nullptr)
+        {
+            if (action == "hash") { result = runCliActionHash(parser, pCryptoApi); }
+            else if (action == "encrypt-string") { result = runCliActionEncryptString(parser, pCryptoApi); }
+            else { result = runCliActionDecryptString(parser, pCryptoApi); }
+            dllLoader.DestroyCryptoApiObject(pCryptoApi);
+        }
+    }
+    else if (action == "pgp-roundtrip")
+    {
+        CryptoApiNS::IPgpEngine* pPgpEngine = dllLoader.GetPgpEngineObject();
+        if (pPgpEngine != nullptr)
+        {
+            result = runCliActionPgpRoundtrip(parser, pPgpEngine);
+            dllLoader.DestroyPgpEngineObject(pPgpEngine);
+        }
+    }
+    else if (action == "pgp-check" || action == "pgp-gen-key" || action == "pgp-list-keys" ||
+             action == "pgp-export-key" || action == "pgp-fingerprint" || action == "pgp-list-packets" ||
+             action == "pgp-send-key" || action == "pgp-search-key" || action == "pgp-recv-key" || action == "pgp-refresh-keys" ||
+             action == "pgp-encrypt" || action == "pgp-decrypt" || action == "pgp-sign" ||
+             action == "pgp-verify" || action == "pgp-sign-encrypt" || action == "pgp-decrypt-verify" ||
+             action == "pgp-add-uid" || action == "pgp-revoke-uid" || action == "pgp-set-primary-uid" ||
+             action == "pgp-add-key" || action == "pgp-set-expire" || action == "pgp-change-password" ||
+             action == "pgp-set-key-disabled")
+    {
+        CryptoApiNS::IPgpEngineWrapper* pWrapper = dllLoader.GetPgpEngineWrapperObject();
+        if (pWrapper != nullptr)
+        {
+            if (action == "pgp-check") { result = runCliActionPgpCheck(parser, pWrapper); }
+            else if (action == "pgp-gen-key") { result = runCliActionPgpGenKey(parser, pWrapper); }
+            else if (action == "pgp-list-keys") { result = runCliActionPgpListKeys(parser, pWrapper); }
+            else if (action == "pgp-export-key") { result = runCliActionPgpExportKey(parser, pWrapper); }
+            else if (action == "pgp-fingerprint") { result = runCliActionPgpFingerprint(parser, pWrapper); }
+            else if (action == "pgp-list-packets") { result = runCliActionPgpListPackets(parser, pWrapper); }
+            else if (action == "pgp-send-key") { result = runCliActionPgpSendKey(parser, pWrapper); }
+            else if (action == "pgp-search-key") { result = runCliActionPgpSearchKey(parser, pWrapper); }
+            else if (action == "pgp-recv-key") { result = runCliActionPgpReceiveKey(parser, pWrapper); }
+            else if (action == "pgp-refresh-keys") { result = runCliActionPgpRefreshKeys(parser, pWrapper); }
+            else if (action == "pgp-encrypt") { result = runCliActionPgpEncrypt(parser, pWrapper); }
+            else if (action == "pgp-decrypt") { result = runCliActionPgpDecrypt(parser, pWrapper); }
+            else if (action == "pgp-sign") { result = runCliActionPgpSign(parser, pWrapper); }
+            else if (action == "pgp-verify") { result = runCliActionPgpVerify(parser, pWrapper); }
+            else if (action == "pgp-sign-encrypt") { result = runCliActionPgpSignEncrypt(parser, pWrapper); }
+            else if (action == "pgp-decrypt-verify") { result = runCliActionPgpDecryptVerify(parser, pWrapper); }
+            else if (action == "pgp-add-uid") { result = runCliActionPgpAddUid(parser, pWrapper); }
+            else if (action == "pgp-revoke-uid") { result = runCliActionPgpRevokeUid(parser, pWrapper); }
+            else if (action == "pgp-set-primary-uid") { result = runCliActionPgpSetPrimaryUid(parser, pWrapper); }
+            else if (action == "pgp-add-key") { result = runCliActionPgpAddKey(parser, pWrapper); }
+            else if (action == "pgp-set-expire") { result = runCliActionPgpSetExpire(parser, pWrapper); }
+            else if (action == "pgp-change-password") { result = runCliActionPgpChangePassword(parser, pWrapper); }
+            else { result = runCliActionPgpSetKeyDisabled(parser, pWrapper); }
+            dllLoader.DestroyPgpEngineWrapperObject(pWrapper);
+        }
+    }
+    else if (action == "ssh-fingerprint" || action == "ssh-exec" || action == "ssh-upload" || action == "ssh-download")
+    {
+        CryptoApiNS::ISshManager* pSshManager = dllLoader.GetSshManagerObject();
+        if (pSshManager != nullptr)
+        {
+            if (action == "ssh-fingerprint") { result = runCliActionSshFingerprint(parser, pSshManager); }
+            else if (action == "ssh-exec") { result = runCliActionSshExec(parser, pSshManager); }
+            else if (action == "ssh-upload") { result = runCliActionSshUpload(parser, pSshManager); }
+            else { result = runCliActionSshDownload(parser, pSshManager); }
+            dllLoader.DestroySshManagerObject(pSshManager);
+        }
+    }
+    else
+    {
+        std::cerr << "Unknown or missing -action. Supported actions: version, hash, encrypt-string, "
+                     "decrypt-string, pgp-roundtrip, pgp-check, pgp-gen-key, pgp-list-keys, "
+                     "pgp-export-key, pgp-fingerprint, pgp-list-packets, pgp-send-key, pgp-search-key, pgp-recv-key, "
+                     "pgp-refresh-keys, pgp-encrypt, pgp-decrypt, pgp-sign, pgp-verify, "
+                     "pgp-sign-encrypt, pgp-decrypt-verify, pgp-add-uid, pgp-revoke-uid, "
+                     "pgp-set-primary-uid, pgp-add-key, pgp-set-expire, pgp-change-password, "
+                     "pgp-set-key-disabled, ssh-fingerprint, ssh-exec, ssh-upload, ssh-download, "
+                     "run-tests, list-actions (run -action "
+                     "list-actions for full usage)" << std::endl;
+    }
+
+    dllLoader.UnloadLibrary();
+    return result;
+}
+// -----------------------------------------------------------------------------
+
+
 int main()
 {
+    const std::vector<std::string> cliArgs = getUtf8CommandLineArgs();
+    if (!cliArgs.empty())
+    {
+        CryptoApiNS::CCommandLineParser parser;
+        parser.Parse(cliArgs);
+        return runCliMode(parser);
+    }
+
     return runAllTests();
 }

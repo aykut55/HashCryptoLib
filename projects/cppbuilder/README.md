@@ -639,7 +639,60 @@ Win64 Debug+Release PASS. `CryptoApiTester.cpp` paylaşımlı/vendored bir
 `src/` dosyası olduğu için MSVC regresyon kontrolü (Debug/x64 tam derleme)
 çalıştırıldı — 0 hata, dokunulan dosyada yeni uyarı yok.
 
-### Henüz yapılmadı
+## MSVC ile tam parite taraması (Faz A–D)
 
-Yok — kullanıcının "Hepsi" hedefinin (Botan hariç) tüm bilinen parçaları
-artık Borland/BCC64'te derleniyor ve PASS ediyor.
+Yukarıdaki fazlar `LibBuilder`/`LibRunner`'ı MSVC ile paritede bıraktı, ama
+`AppBuilder`/`AppRunner`/`DllBuilder`/`DllRunner` geride kalmıştı (Faz 1-2
+seviyesinde donmuşlardı: sadece CNG, CLI yok). MSVC kaynağı taranıp
+("orada yapıp burada yapmadığımız ne kaldıysa yapalım") bu boşluk 4 fazda
+kapatıldı — artık **5 projenin (AppBuilder/AppRunner/DllBuilder/DllRunner/
+LibRunner) hepsi MSVC ile tam parite**.
+
+### Faz A — AppBuilder alt sistem+scripting paritesi
+
+`AppBuilder.cbproj` `LibBuilder`'ın tam kapsamına (4 sağlayıcı + Pgp/
+Certificates/Ssh/Tester + 5 scripting motoru) getirildi; MSVC'nin kendi
+`runTestsViaCryptoApiTester()`/`runTestsViaXxxScriptEngine()`/
+`runAllTests()`'i (`#if 0`/`#if 1` durumu dahil) birebir taşındı. 2 gerçek
+yeni bug bulundu: `CRYPTOPP_DISABLE_ASM` eksikliği (CryptoPP ABI
+uyumsuzluğu → native PGP RSA keygen çöküyordu) ve ChaiScript'in
+`int`→`unsigned int` dönüşümünün bcc64'te çökmesi (açık `1u`/`0u` literal
+kullanımıyla düzeltildi). **164/164 PASS, 0 FAILED, 7 SKIPPED.**
+
+### Faz B — DllBuilder/DllRunner alt sistem+scripting paritesi
+
+`DllBuilder.dll`'in C-ABI'si tam kapsama genişletildi. `DllRunner`,
+el-yazımı `LoadLibraryA`/`GetProcAddress` yerine MSVC'nin kendi kullandığı
+`CCryptoApiDllLoader`'a ve 1688 satırlık `runAllTests()`'ine (DLL-hosted 5
+scripting motoru dahil) birebir taşındı. **Gerçek yapısal keşif:** 5
+scripting motorunun hepsi `#ifndef DLL_RUNNER` korumalı yerel kayıtlar
+içeriyordu, ama Borland'ın paylaşımlı izole builder projeleri
+(`LuaSolBuilder`/`LuaBridgeLegacyBuilder`/`ChaiScriptBuilder`/
+`PythonScriptBuilder`) tek bir `DLL_RUNNER`'sız `.a` üretiyordu — 4 yeni
+`...Dll` varyant projesi (`LuaSolBuilderDll` vb., `DLL_RUNNER` tanımlı)
+eklendi. **213/213 PASS, 0 FAILED, 3 SKIPPED.**
+
+### Faz C — CLI katmanı (en büyük faz)
+
+`src/Cli/CommandLineParser.h/.cpp` (saf STL, değişiklik gerekmedi) + MSVC'nin
+~30 aksiyonluk CLI dispatch'i (`version`/`hash`/`encrypt-string`/
+`decrypt-string`/`pgp-*`/`ssh-*`/`run-tests`/`list-actions`) 3 runner'a
+(`AppBuilder`/`DllRunner`/`LibRunner`) + `AppRunner`'ın 561 satırlık
+subprocess harness'ine (`-target appbuilder|dllrunner|librunner`,
+`-examples`, `-pgp-examples`) birebir taşındı. `AppRunner.exe -examples`
+gerçek subprocess'lerle version/hash/encrypt-decrypt (aynı VE farklı
+hedefler arası format uyumluluğu dahil)/pgp-roundtrip/hata-yolu senaryolarını
+çalıştırıyor; `-pgp-examples` gerçek `gpg.exe` ile 8 adımlık kalıcı-keyring
+PGP akışını (gen-key→list-keys→export→encrypt→decrypt→sign→verify) ayrı
+invocation'larla çalıştırıyor — ikisi de PASS.
+
+### Faz D — Son doğrulama
+
+`All.groupproj`'a eksik kalmış 7 proje eklendi (`LuaBridgeLegacyBuilder`/
+`ChaiScriptBuilder`/`PythonScriptBuilder` — Faz 8'den beri unutulmuş —
++ 4 yeni `...Dll` varyantı), `Build`/`Clean`/`Make` hedefleri doğru
+bağımlılık sırasıyla yeniden düzenlendi. `msbuild All.groupproj /t:Build`
+ile **18 projenin hepsi tek geçişte, 0 hatayla** derlendi.
+
+**Sonuç:** Kullanıcının "Hepsi" hedefi artık MSVC'nin HER projesinde
+(Botan hariç) tam karşılığını buluyor — ne eksik ne fazla.

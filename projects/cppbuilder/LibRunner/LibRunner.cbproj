@@ -79,6 +79,9 @@
         <CppCompile Include="Main.cpp">
             <BuildOrder>0</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\Cli\CommandLineParser.cpp">
+            <BuildOrder>16</BuildOrder>
+        </CppCompile>
         <ProjectReference Include="..\Libssh2Builder\Libssh2Builder.cbproj"/>
         <ProjectReference Include="..\Lua547Builder\Lua547Builder.cbproj"/>
         <ProjectReference Include="..\LuaSolBuilder\LuaSolBuilder.cbproj"/>

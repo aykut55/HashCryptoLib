@@ -40,12 +40,13 @@
         <DynamicRTL>false</DynamicRTL>
         <UsePackages>false</UsePackages>
         <NoVCL>true</NoVCL>
-        <BCC_UseClassicCompiler>true</BCC_UseClassicCompiler>
         <BCC_PCHCache>false</BCC_PCHCache>
         <_TCHARMapping>char</_TCHARMapping>
         <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
         <Manifest_File>(None)</Manifest_File>
         <Icon_MainIcon>$(BDS)\bin\cbuilder_PROJECTICON.ico</Icon_MainIcon>
+        <!-- Faz C (2026-12-08): BCC_UseClassicCompiler kaldirildi (Faz 1 iskeletinden kalma,
+             ekosistemde baska hic kullanilmiyor, bkz. AppBuilder.cbproj'un kendi yorumu). -->
         <Defines>APP_RUNNER;$(Defines)</Defines>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
@@ -71,6 +72,8 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\AppBuilder\AppBuilder.cbproj"/>
+        <ProjectReference Include="..\DllRunner\DllRunner.cbproj"/>
+        <ProjectReference Include="..\LibRunner\LibRunner.cbproj"/>
         <CppCompile Include="Main.cpp">
             <BuildOrder>0</BuildOrder>
         </CppCompile>
@@ -114,5 +117,30 @@
     <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
     <Target Name="CopyAppBuilderExe" AfterTargets="Build">
         <Copy SourceFiles="$(MSBuildProjectDirectory)\..\AppBuilder\build\$(Platform)\$(Config)\bin\AppBuilder.exe" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="Exists('$(MSBuildProjectDirectory)\..\AppBuilder\build\$(Platform)\$(Config)\bin\AppBuilder.exe')"/>
+    </Target>
+    <!-- Faz C ek: AppRunner.exe'nin kendi Main.cpp'si -target appbuilder|dllrunner|librunner ile
+         kardes exe'yi KENDI klasorune (getSiblingExePath, AppRunner.exe'nin yaninda) gore cozuyor,
+         MSVC'de hepsi tek bir ortak projects/msvc/All/<Platform>/<Config>/ klasorunde zaten
+         birlikte oturuyor, Borland'da her proje kendi build/bin'ine derlendigi icin DllRunner.exe/
+         LibRunner.exe + TUM calisma-zamani bagimliliklari (DllBuilder.dll, libgcrypt, Python
+         runtime, scripting motoru .a'larinin DEGIL ama onlarin calisma zamaninda ihtiyac duydugu
+         DLL'lerin) buraya da kopyalanmasi gerekiyor. -->
+    <Target Name="CopyDllRunnerExe" AfterTargets="Build">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\DllRunner\build\$(Platform)\$(Config)\bin\DllRunner.exe" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="Exists('$(MSBuildProjectDirectory)\..\DllRunner\build\$(Platform)\$(Config)\bin\DllRunner.exe')"/>
+    </Target>
+    <Target Name="CopyLibRunnerExe" AfterTargets="Build">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\LibRunner\build\$(Platform)\$(Config)\bin\LibRunner.exe" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="Exists('$(MSBuildProjectDirectory)\..\LibRunner\build\$(Platform)\$(Config)\bin\LibRunner.exe')"/>
+    </Target>
+    <Target Name="CopyDllBuilderDll" AfterTargets="Build">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\DllBuilder\build\$(Platform)\$(Config)\bin\DllBuilder.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64' and Exists('$(MSBuildProjectDirectory)\..\DllBuilder\build\$(Platform)\$(Config)\bin\DllBuilder.dll')"/>
+    </Target>
+    <Target Name="CopyLibgcryptDlls" AfterTargets="Build;Make">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgpg-error-0.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64' and Exists('$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll')"/>
+    </Target>
+    <ItemGroup>
+        <PythonRuntimeFiles Include="$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.pyd;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\python312.zip" Condition="'$(Platform)'=='Win64'"/>
+    </ItemGroup>
+    <Target Name="CopyPythonRuntime" AfterTargets="Build;Make">
+        <Copy SourceFiles="@(PythonRuntimeFiles)" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64'"/>
     </Target>
 </Project>
