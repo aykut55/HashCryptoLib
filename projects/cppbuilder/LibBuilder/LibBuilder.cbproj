@@ -48,7 +48,7 @@
         <_TCHARMapping>char</_TCHARMapping>
         <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
         <Manifest_File>(None)</Manifest_File>
-        <Defines>CRYPTOPP_DISABLE_ASM;CRYPTOAPI_EXCLUDE_BOTAN;CRYPTOAPI_EXCLUDE_TESTER;LIB_BUILDER;$(Defines)</Defines>
+        <Defines>CRYPTOPP_DISABLE_ASM;CRYPTOAPI_EXCLUDE_BOTAN;LIB_BUILDER;$(Defines)</Defines>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
@@ -85,6 +85,9 @@
         <CppCompile Include="..\..\..\src\CryptoApiFactory.cpp">
             <BuildOrder>24</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\CryptoApiTester.cpp">
+            <BuildOrder>38</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\Interfaces\ICertificateManager.cpp">
             <BuildOrder>27</BuildOrder>
         </CppCompile>
@@ -93,6 +96,9 @@
         </CppCompile>
         <CppCompile Include="..\..\..\src\Interfaces\ICryptoApi.cpp">
             <BuildOrder>15</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICryptoApiTester.cpp">
+            <BuildOrder>37</BuildOrder>
         </CppCompile>
         <CppCompile Include="..\..\..\src\Interfaces\IPgpEngine.cpp">
             <BuildOrder>25</BuildOrder>

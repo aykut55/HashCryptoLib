@@ -1342,7 +1342,18 @@ inline object cpp_conduit_method(handle self,
         return none();
     }
     if (cpp_str(pointer_kind) != "raw_pointer_ephemeral") {
+#if defined(__BORLANDC__)
+        // pointer_kind is a pybind11::bytes, which offers both operator std::string() and (when
+        // PYBIND11_HAS_STRING_VIEW) operator std::string_view() -- Dinkumware64's basic_string
+        // overload set makes the functional-style cast std::string(pointer_kind) ambiguous
+        // between its copy constructor (via the string operator) and its explicit
+        // basic_string(string_view) constructor (via the string_view operator); other STLs
+        // apparently rank these differently and don't hit the ambiguity. Naming the desired
+        // conversion operator explicitly sidesteps std::string's own overload resolution entirely.
+        throw std::runtime_error("Invalid pointer_kind: \"" + pointer_kind.operator std::string() + "\"");
+#else
         throw std::runtime_error("Invalid pointer_kind: \"" + std::string(pointer_kind) + "\"");
+#endif
     }
     const auto *cpp_type_info = cpp_type_info_capsule.get_pointer<const std::type_info>();
     type_caster_generic caster(*cpp_type_info);

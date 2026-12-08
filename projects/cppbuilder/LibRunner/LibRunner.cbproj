@@ -34,8 +34,10 @@
         <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
         <LuaIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\lua547\src</LuaIncludeDir>
         <Sol2IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\sol330</Sol2IncludeDir>
-        <IncludePath>..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(IncludePath)</IncludePath>
-        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
+        <LuaBridge30IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\luaBridge30\Distribution</LuaBridge30IncludeDir>
+        <ChaiScriptIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\chaiScript610\include</ChaiScriptIncludeDir>
+        <IncludePath>..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(LuaBridge30IncludeDir);$(ChaiScriptIncludeDir);$(IncludePath)</IncludePath>
+        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(LuaBridge30IncludeDir);$(ChaiScriptIncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
         <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
         <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
         <Multithreaded>true</Multithreaded>
@@ -46,8 +48,8 @@
         <_TCHARMapping>char</_TCHARMapping>
         <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
         <Manifest_File>(None)</Manifest_File>
-        <ILINK_LibraryPath>..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;$(MSBuildProjectDirectory)\..\LibBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\OpenSslBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\CryptoPPBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\lib;$(MSBuildProjectDirectory)\..\Libssh2Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\Lua547Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaSolBuilder\build\$(Platform)\$(Config)\bin;$(ILINK_LibraryPath)</ILINK_LibraryPath>
-        <Defines>LIB_RUNNER;$(Defines)</Defines>
+        <ILINK_LibraryPath>..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;$(MSBuildProjectDirectory)\..\LibBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\OpenSslBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\CryptoPPBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\lib;$(MSBuildProjectDirectory)\..\Libssh2Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\Lua547Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaSolBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaBridgeLegacyBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\ChaiScriptBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\PythonScriptBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\libs;$(ILINK_LibraryPath)</ILINK_LibraryPath>
+        <Defines>CHAISCRIPT_NO_THREADS;LIB_RUNNER;$(Defines)</Defines>
         <Icon_MainIcon>$(BDS)\bin\cbuilder_PROJECTICON.ico</Icon_MainIcon>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
@@ -80,7 +82,13 @@
         <ProjectReference Include="..\Libssh2Builder\Libssh2Builder.cbproj"/>
         <ProjectReference Include="..\Lua547Builder\Lua547Builder.cbproj"/>
         <ProjectReference Include="..\LuaSolBuilder\LuaSolBuilder.cbproj"/>
+        <ProjectReference Include="..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj"/>
+        <ProjectReference Include="..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj"/>
+        <ProjectReference Include="..\PythonScriptBuilder\PythonScriptBuilder.cbproj"/>
         <ProjectReference Include="..\OpenSslBuilder\OpenSslBuilder.cbproj"/>
+        <CppCompile Include="..\..\..\src\Scripts\LuaScript\LuaScriptEngineLuaBridge.cpp">
+            <BuildOrder>17</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\Scripts\ScriptCertificateManager.cpp">
             <BuildOrder>5</BuildOrder>
         </CppCompile>
@@ -169,5 +177,21 @@
     </Target>
     <Target Name="CopyLibgcryptDlls" AfterTargets="Build;Make">
         <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgpg-error-0.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64' and Exists('$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll')"/>
+    </Target>
+    <!-- python312.dll + its own dependent DLLs (libcrypto-3/libffi-8/libssl-3) + every *.pyd
+         extension module + the embedded stdlib zip - CPython looks for all of these next to the
+         executable at runtime (same DLL-search-order reasoning as the libgcrypt Copy above). -->
+    <ItemGroup>
+        <PythonRuntimeFiles Include="$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.pyd;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\python312.zip" Condition="'$(Platform)'=='Win64'"/>
+    </ItemGroup>
+    <Target Name="CopyPythonRuntime" AfterTargets="Build;Make">
+        <Copy SourceFiles="@(PythonRuntimeFiles)" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64'"/>
+    </Target>
+    <!-- Faz 8 ek: DLL-hosted scripting testi (RunDllHostedScriptingTest, Main.cpp) calisma
+         zamaninda LoadLibraryA("DllBuilder.dll") yapiyor - DllBuilder.dll kendi projesinin ciktisi,
+         LibRunner'in build/bin klasorune AYRICA kopyalanmasi gerekiyor (ayni libgcrypt/python
+         Copy hedefleriyle ayni DLL-search-order nedeni). -->
+    <Target Name="CopyDllBuilderDll" AfterTargets="Build;Make">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\DllBuilder\build\$(Platform)\$(Config)\bin\DllBuilder.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64' and Exists('$(MSBuildProjectDirectory)\..\DllBuilder\build\$(Platform)\$(Config)\bin\DllBuilder.dll')"/>
     </Target>
 </Project>

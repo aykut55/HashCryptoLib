@@ -1,3 +1,13 @@
+// ChaiScriptEngine.h's <chaiscript/chaiscript.hpp> pulls in <Windows.h> (for threading support)
+// without NOMINMAX -- leaving the real max/min macros active for every header parsed afterward in
+// this translation unit, including Dinkumware64's own <algorithm>/<limits>, whose unparenthesized
+// numeric_limits<T>::max()/min() calls then collide with them ("too few arguments provided to
+// function-like macro invocation" -- same root cause as Ssh/SshManager.cpp's fix). Must be defined
+// before anything in this file has a chance to include Windows.h.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 // Definitions.h (ErrorCode's enum { NO_ERROR = 0, ... }) MUST be the first thing this translation
 // unit parses. ChaiScriptEngine.h pulls in <chaiscript/chaiscript.hpp>, which transitively includes
 // <Windows.h> (for its threading support); WinError.h's own "#define NO_ERROR 0L" then textually

@@ -26920,14 +26920,27 @@ int CCryptoApiTester::RunSshLocalhostInteropTest(void)
         // _dupenv_s, not std::getenv -- this project's own /sdl compiler setting bans getenv
         // outright (MSVC's SDL banned-API list, independent of _CRT_SECURE_NO_WARNINGS), so every
         // other environment-variable read in this codebase already uses the secure-CRT form.
+        // Borland/bcc64's CRT headers do not declare this MSVC-only secure-CRT function at all, and
+        // the /sdl rule that motivates it is an MSVC-specific compiler setting that doesn't apply
+        // here -- a plain std::getenv is fine for this optional, non-security-boundary test-only
+        // env var read. getenv's returned pointer is owned by the CRT environment block (must NOT
+        // be freed), unlike _dupenv_s's own heap-allocated copy on the MSVC side -- hence the
+        // separately guarded free() below too.
         char* envUserRaw = nullptr;
         char* envPasswordRaw = nullptr;
+#if defined(__BORLANDC__)
+        envUserRaw = std::getenv("CRYPTOAPI_SSH_TEST_USER");
+        envPasswordRaw = std::getenv("CRYPTOAPI_SSH_TEST_PASSWORD");
+#else
         _dupenv_s(&envUserRaw, nullptr, "CRYPTOAPI_SSH_TEST_USER");
         _dupenv_s(&envPasswordRaw, nullptr, "CRYPTOAPI_SSH_TEST_PASSWORD");
+#endif
         const std::string envUser = (envUserRaw != nullptr) ? envUserRaw : std::string();
         const std::string envPassword = (envPasswordRaw != nullptr) ? envPasswordRaw : std::string();
+#if !defined(__BORLANDC__)
         free(envUserRaw);
         free(envPasswordRaw);
+#endif
         if (envUser.empty() || envPassword.empty())
         {
             std::cout << "RunSshLocalhostInteropTest: SKIPPED (NOT a pass -- real SSH interop not exercised) local sshd found on 127.0.0.1:22 "

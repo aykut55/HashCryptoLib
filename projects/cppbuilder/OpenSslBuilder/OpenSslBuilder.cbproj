@@ -1,0 +1,3038 @@
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+    <PropertyGroup>
+        <ProjectGuid>{716D36BB-FA22-4F5A-9A70-03F912CF1006}</ProjectGuid>
+        <ProjectVersion>20.3</ProjectVersion>
+        <ProjectType>CppStaticLibrary</ProjectType>
+        <FrameworkType>None</FrameworkType>
+        <AppType>StaticLibrary</AppType>
+        <Base>True</Base>
+        <Config Condition="'$(Config)'==''">Release</Config>
+        <Platform Condition="'$(Platform)'==''">Win64</Platform>
+        <ProjectName Condition="'$(ProjectName)'==''">OpenSslBuilder</ProjectName>
+        <TargetedPlatforms>1048579</TargetedPlatforms>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="('$(Platform)'=='Win64x' and '$(Base)'=='true') or '$(Base_Win64x)'!=''">
+        <Base_Win64x>true</Base_Win64x>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_1)'!=''">
+        <Cfg_1>true</Cfg_1>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_2)'!=''">
+        <Cfg_2>true</Cfg_2>
+        <CfgParent>Base</CfgParent>
+        <Base>true</Base>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Base)'!=''">
+        <SanitizedProjectName>OpenSslBuilder</SanitizedProjectName>
+        <OpenSslSourceDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\openssl402</OpenSslSourceDir>
+        <IncludePath>..\..\..\3rdParty\openssl402\crypto\;..\..\..\3rdParty\openssl402\crypto\lhash\;..\..\..\3rdParty\openssl402\crypto\cast\;..\..\..\3rdParty\openssl402\crypto\ec\curve448\arch_64\;..\..\..\3rdParty\openssl402\crypto\hashtable\;..\..\..\3rdParty\openssl402\crypto\modes\;..\..\..\3rdParty\openssl402\crypto\store\;..\..\..\3rdParty\openssl402\providers\common\;..\..\..\3rdParty\openssl402\providers\implementations\kem\;..\..\..\3rdParty\openssl402\crypto\slh_dsa\;..\..\..\3rdParty\openssl402\crypto\mdc2\;..\..\..\3rdParty\openssl402\crypto\pem\;..\..\..\3rdParty\openssl402\crypto\ec\curve448\arch_32\;..\..\..\3rdParty\openssl402\crypto\cmp\;..\..\..\3rdParty\openssl402\crypto\ec\curve448\;..\..\..\3rdParty\openssl402\crypto\siphash\;..\..\..\3rdParty\openssl402\crypto\crmf\;..\..\..\3rdParty\openssl402\crypto\seed\;..\..\..\3rdParty\openssl402\crypto\stack\;..\..\..\3rdParty\openssl402\crypto\ml_kem\;..\..\..\3rdParty\openssl402\crypto\ffc\;..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\;..\..\..\3rdParty\openssl402\crypto\ui\;..\..\..\3rdParty\openssl402\crypto\rc2\;..\..\..\3rdParty\openssl402\crypto\encode_decode\;..\..\..\3rdParty\openssl402\crypto\sha\;..\..\..\3rdParty\openssl402\crypto\idea\;..\..\..\3rdParty\openssl402\crypto\sm4\;..\..\..\3rdParty\openssl402\crypto\property\;..\..\..\3rdParty\openssl402\crypto\md5\;..\..\..\3rdParty\openssl402\crypto\md4\;..\..\..\3rdParty\openssl402\crypto\conf\;..\..\..\3rdParty\openssl402\providers\implementations\asymciphers\;..\..\..\3rdParty\openssl402\crypto\sm2\;..\..\..\3rdParty\openssl402\providers\implementations\macs\;..\..\..\3rdParty\openssl402\providers\implementations\digests\;..\..\..\3rdParty\openssl402\crypto\dsa\;..\..\..\3rdParty\openssl402\crypto\async\arch\;..\..\..\3rdParty\openssl402\providers\implementations\ciphers\;..\..\..\3rdParty\openssl402\crypto\dso\;..\..\..\3rdParty\openssl402\providers\implementations\kdfs\;..\..\..\3rdParty\openssl402\providers\;..\..\..\3rdParty\openssl402\crypto\ml_dsa\;..\..\..\3rdParty\openssl402\crypto\camellia\;..\..\..\3rdParty\openssl402\crypto\hpke\;..\..\..\3rdParty\openssl402\providers\implementations\rands\seeding\;..\..\..\3rdParty\openssl402\crypto\evp\;..\..\..\3rdParty\openssl402\crypto\txt_db\;..\..\..\3rdParty\openssl402\providers\implementations\exchange\;..\..\..\3rdParty\openssl402\crypto\ec\;..\..\..\3rdParty\openssl402\crypto\pkcs7\;..\..\..\3rdParty\openssl402\crypto\bn\;..\..\..\3rdParty\openssl402\crypto\srp\;..\..\..\3rdParty\openssl402\crypto\ripemd\;..\..\..\3rdParty\openssl402\crypto\sm3\;..\..\..\3rdParty\openssl402\crypto\kdf\;..\..\..\3rdParty\openssl402\crypto\comp\;..\..\..\3rdParty\openssl402\providers\implementations\signature\;..\..\..\3rdParty\openssl402\crypto\pkcs12\;..\..\..\3rdParty\openssl402\crypto\ts\;..\..\..\3rdParty\openssl402\crypto\dh\;..\..\..\3rdParty\openssl402\providers\implementations\skeymgmt\;..\..\..\3rdParty\openssl402\ssl\record\methods\;..\..\..\3rdParty\openssl402\crypto\hmac\;..\..\..\3rdParty\openssl402\crypto\ocsp\;..\..\..\3rdParty\openssl402\crypto\objects\;..\..\..\3rdParty\openssl402\crypto\thread\;..\..\..\3rdParty\openssl402\crypto\err\;..\..\..\3rdParty\openssl402\crypto\http\;..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\;..\..\..\3rdParty\openssl402\crypto\aes\;..\..\..\3rdParty\openssl402\crypto\aria\;..\..\..\3rdParty\openssl402\providers\common\der\;..\..\..\3rdParty\openssl402\crypto\async\;..\..\..\3rdParty\openssl402\providers\implementations\rands\;..\..\..\3rdParty\openssl402\crypto\x509\;..\..\..\3rdParty\openssl402\crypto\ess\;..\..\..\3rdParty\openssl402\crypto\rbtree\;..\..\..\3rdParty\openssl402\crypto\rc4\;..\..\..\3rdParty\openssl402\crypto\des\;..\..\..\3rdParty\openssl402\crypto\chacha\;..\..\..\3rdParty\openssl402\crypto\ct\;..\..\..\3rdParty\openssl402\crypto\cms\;..\..\..\3rdParty\openssl402\crypto\bio\;..\..\..\3rdParty\openssl402\crypto\thread\arch\;..\..\..\3rdParty\openssl402\crypto\asn1\;..\..\..\3rdParty\openssl402\crypto\poly1305\;..\..\..\3rdParty\openssl402\crypto\rand\;..\..\..\3rdParty\openssl402\crypto\rsa\;..\..\..\3rdParty\openssl402\crypto\whrlpool\;..\..\..\3rdParty\openssl402\crypto\bf\;..\..\..\3rdParty\openssl402\crypto\buffer\;..\..\..\3rdParty\openssl402\providers\implementations\storemgmt\;..\..\..\3rdParty\openssl402\crypto\cmac\;$(OpenSslSourceDir);$(OpenSslSourceDir)\include;$(OpenSslSourceDir)\crypto;$(OpenSslSourceDir)\crypto\modes;$(OpenSslSourceDir)\providers\common\include;$(OpenSslSourceDir)\providers\fips\include;$(OpenSslSourceDir)\providers\implementations\include;$(IncludePath)</IncludePath>
+        <BCC_IncludePath>$(OpenSslSourceDir);$(OpenSslSourceDir)\include;$(OpenSslSourceDir)\crypto;$(OpenSslSourceDir)\crypto\modes;$(OpenSslSourceDir)\providers\common\include;$(OpenSslSourceDir)\providers\fips\include;$(OpenSslSourceDir)\providers\implementations\include;$(BCC_IncludePath)</BCC_IncludePath>
+        <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
+        <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
+        <Multithreaded>true</Multithreaded>
+        <DynamicRTL>false</DynamicRTL>
+        <UsePackages>false</UsePackages>
+        <NoVCL>true</NoVCL>
+        <BCC_PCHCache>false</BCC_PCHCache>
+        <_TCHARMapping>char</_TCHARMapping>
+        <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
+        <Manifest_File>(None)</Manifest_File>
+        <Defines>WIN32_LEAN_AND_MEAN;OPENSSL_NO_ASM;$(Defines)</Defines>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Base_Win64x)'!=''">
+        <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
+        <BCC_EnableBatchCompilation>true</BCC_EnableBatchCompilation>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Cfg_1)'!=''">
+        <BCC_DisableOptimizations>true</BCC_DisableOptimizations>
+        <BCC_SourceDebuggingOn>true</BCC_SourceDebuggingOn>
+        <BCC_DebugLineNumbers>true</BCC_DebugLineNumbers>
+        <ILINK_FullDebugInfo>true</ILINK_FullDebugInfo>
+        <Defines>_DEBUG;$(Defines)</Defines>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Cfg_2)'!=''">
+        <BCC_DisableOptimizations>false</BCC_DisableOptimizations>
+        <BCC_OptimizeForSpeed>true</BCC_OptimizeForSpeed>
+        <Defines>NDEBUG;$(Defines)</Defines>
+    </PropertyGroup>
+    <ItemGroup>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_cbc.c">
+            <BuildOrder>1</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_cfb.c">
+            <BuildOrder>2</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_core.c">
+            <BuildOrder>3</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_ecb.c">
+            <BuildOrder>4</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_ige.c">
+            <BuildOrder>5</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_misc.c">
+            <BuildOrder>6</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_ofb.c">
+            <BuildOrder>7</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aes\aes_wrap.c">
+            <BuildOrder>8</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aligned_alloc.c">
+            <BuildOrder>9</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\aria\aria.c">
+            <BuildOrder>10</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\array_alloc.c">
+            <BuildOrder>11</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\ameth_lib.c">
+            <BuildOrder>32</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn1_err.c">
+            <BuildOrder>33</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn1_gen.c">
+            <BuildOrder>34</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn1_item_list.c">
+            <BuildOrder>35</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn1_lib.c">
+            <BuildOrder>36</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn1_parse.c">
+            <BuildOrder>37</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn_mime.c">
+            <BuildOrder>38</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn_moid.c">
+            <BuildOrder>39</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn_mstbl.c">
+            <BuildOrder>40</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\asn_pack.c">
+            <BuildOrder>41</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_bitstr.c">
+            <BuildOrder>12</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_d2i_fp.c">
+            <BuildOrder>13</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_digest.c">
+            <BuildOrder>14</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_dup.c">
+            <BuildOrder>15</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_gentm.c">
+            <BuildOrder>16</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_i2d_fp.c">
+            <BuildOrder>17</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_int.c">
+            <BuildOrder>18</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_mbstr.c">
+            <BuildOrder>19</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_object.c">
+            <BuildOrder>20</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_octet.c">
+            <BuildOrder>21</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_print.c">
+            <BuildOrder>22</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_sign.c">
+            <BuildOrder>23</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_strex.c">
+            <BuildOrder>24</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_strnid.c">
+            <BuildOrder>25</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_time.c">
+            <BuildOrder>26</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_time_posix.c">
+            <BuildOrder>27</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_type.c">
+            <BuildOrder>28</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_utctm.c">
+            <BuildOrder>29</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_utf8.c">
+            <BuildOrder>30</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\a_verify.c">
+            <BuildOrder>31</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\bio_asn1.c">
+            <BuildOrder>42</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\bio_ndef.c">
+            <BuildOrder>43</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\d2i_param.c">
+            <BuildOrder>44</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\d2i_pr.c">
+            <BuildOrder>45</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\d2i_pu.c">
+            <BuildOrder>46</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\evp_asn1.c">
+            <BuildOrder>47</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\f_int.c">
+            <BuildOrder>48</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\f_string.c">
+            <BuildOrder>49</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\i2d_evp.c">
+            <BuildOrder>50</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\nsseq.c">
+            <BuildOrder>52</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\n_pkey.c">
+            <BuildOrder>51</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\p5_pbe.c">
+            <BuildOrder>53</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\p5_pbev2.c">
+            <BuildOrder>54</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\p5_scrypt.c">
+            <BuildOrder>55</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\p8_pkey.c">
+            <BuildOrder>56</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_dec.c">
+            <BuildOrder>60</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_enc.c">
+            <BuildOrder>61</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_fre.c">
+            <BuildOrder>62</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_new.c">
+            <BuildOrder>63</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_prn.c">
+            <BuildOrder>64</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_scn.c">
+            <BuildOrder>65</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_typ.c">
+            <BuildOrder>66</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\tasn_utl.c">
+            <BuildOrder>67</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\t_bitst.c">
+            <BuildOrder>57</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\t_pkey.c">
+            <BuildOrder>58</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\t_spki.c">
+            <BuildOrder>59</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_algor.c">
+            <BuildOrder>68</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_bignum.c">
+            <BuildOrder>69</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_info.c">
+            <BuildOrder>70</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_int64.c">
+            <BuildOrder>71</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_long.c">
+            <BuildOrder>72</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_pkey.c">
+            <BuildOrder>73</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_sig.c">
+            <BuildOrder>74</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_spki.c">
+            <BuildOrder>75</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1\x_val.c">
+            <BuildOrder>76</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\asn1_dsa.c">
+            <BuildOrder>77</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\async\arch\async_null.c">
+            <BuildOrder>78</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\async\arch\async_posix.c">
+            <BuildOrder>79</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\async\arch\async_win.c">
+            <BuildOrder>80</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\async\async.c">
+            <BuildOrder>81</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\async\async_err.c">
+            <BuildOrder>82</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\async\async_wait.c">
+            <BuildOrder>83</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bf\bf_cfb64.c">
+            <BuildOrder>84</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bf\bf_ecb.c">
+            <BuildOrder>85</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bf\bf_enc.c">
+            <BuildOrder>86</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bf\bf_ofb64.c">
+            <BuildOrder>87</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bf\bf_skey.c">
+            <BuildOrder>88</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bf_buff.c">
+            <BuildOrder>89</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bf_lbuf.c">
+            <BuildOrder>90</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bf_nbio.c">
+            <BuildOrder>91</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bf_null.c">
+            <BuildOrder>92</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bf_prefix.c">
+            <BuildOrder>93</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bf_readbuff.c">
+            <BuildOrder>94</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_addr.c">
+            <BuildOrder>95</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_cb.c">
+            <BuildOrder>96</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_dump.c">
+            <BuildOrder>97</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_err.c">
+            <BuildOrder>98</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_lib.c">
+            <BuildOrder>99</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_meth.c">
+            <BuildOrder>100</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_print.c">
+            <BuildOrder>101</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_sock.c">
+            <BuildOrder>102</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bio_sock2.c">
+            <BuildOrder>103</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_acpt.c">
+            <BuildOrder>104</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_bio.c">
+            <BuildOrder>105</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_conn.c">
+            <BuildOrder>106</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_core.c">
+            <BuildOrder>107</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_dgram.c">
+            <BuildOrder>108</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_dgram_pair.c">
+            <BuildOrder>109</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_fd.c">
+            <BuildOrder>110</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_file.c">
+            <BuildOrder>111</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_log.c">
+            <BuildOrder>112</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_mem.c">
+            <BuildOrder>113</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_null.c">
+            <BuildOrder>114</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\bss_sock.c">
+            <BuildOrder>115</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bio\ossl_core_bio.c">
+            <BuildOrder>116</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_add.c">
+            <BuildOrder>117</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_asm.c">
+            <BuildOrder>118</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_blind.c">
+            <BuildOrder>119</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_const.c">
+            <BuildOrder>120</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_conv.c">
+            <BuildOrder>121</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_ctx.c">
+            <BuildOrder>122</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_depr.c">
+            <BuildOrder>123</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_dh.c">
+            <BuildOrder>124</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_div.c">
+            <BuildOrder>125</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_err.c">
+            <BuildOrder>126</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_exp.c">
+            <BuildOrder>127</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_exp2.c">
+            <BuildOrder>128</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_gcd.c">
+            <BuildOrder>129</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_gf2m.c">
+            <BuildOrder>130</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_intern.c">
+            <BuildOrder>131</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_kron.c">
+            <BuildOrder>132</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_lib.c">
+            <BuildOrder>133</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_mod.c">
+            <BuildOrder>134</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_mont.c">
+            <BuildOrder>135</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_mpi.c">
+            <BuildOrder>136</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_mul.c">
+            <BuildOrder>137</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_nist.c">
+            <BuildOrder>138</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_prime.c">
+            <BuildOrder>139</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_print.c">
+            <BuildOrder>140</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_rand.c">
+            <BuildOrder>141</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_recp.c">
+            <BuildOrder>142</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_rsa_fips186_5.c">
+            <BuildOrder>143</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_shift.c">
+            <BuildOrder>144</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_sqr.c">
+            <BuildOrder>145</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_sqrt.c">
+            <BuildOrder>146</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_srp.c">
+            <BuildOrder>147</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_word.c">
+            <BuildOrder>148</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bn\bn_x931p.c">
+            <BuildOrder>149</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\bsearch.c">
+            <BuildOrder>150</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\buffer\buffer.c">
+            <BuildOrder>152</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\buffer\buf_err.c">
+            <BuildOrder>151</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\camellia.c">
+            <BuildOrder>153</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\cmll_cbc.c">
+            <BuildOrder>154</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\cmll_cfb.c">
+            <BuildOrder>155</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\cmll_ctr.c">
+            <BuildOrder>156</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\cmll_ecb.c">
+            <BuildOrder>157</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\cmll_misc.c">
+            <BuildOrder>158</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\camellia\cmll_ofb.c">
+            <BuildOrder>159</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cast\c_cfb64.c">
+            <BuildOrder>160</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cast\c_ecb.c">
+            <BuildOrder>161</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cast\c_enc.c">
+            <BuildOrder>162</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cast\c_ofb64.c">
+            <BuildOrder>163</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cast\c_skey.c">
+            <BuildOrder>164</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\chacha\chacha_enc.c">
+            <BuildOrder>165</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmac\cmac.c">
+            <BuildOrder>166</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_asn.c">
+            <BuildOrder>167</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_client.c">
+            <BuildOrder>168</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_ctx.c">
+            <BuildOrder>169</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_err.c">
+            <BuildOrder>170</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_genm.c">
+            <BuildOrder>171</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_hdr.c">
+            <BuildOrder>172</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_http.c">
+            <BuildOrder>173</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_msg.c">
+            <BuildOrder>174</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_protect.c">
+            <BuildOrder>175</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_server.c">
+            <BuildOrder>176</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_status.c">
+            <BuildOrder>177</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_util.c">
+            <BuildOrder>178</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cmp\cmp_vfy.c">
+            <BuildOrder>179</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_asn1.c">
+            <BuildOrder>180</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_att.c">
+            <BuildOrder>181</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_cd.c">
+            <BuildOrder>182</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_dd.c">
+            <BuildOrder>183</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_dh.c">
+            <BuildOrder>184</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_ec.c">
+            <BuildOrder>185</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_enc.c">
+            <BuildOrder>186</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_env.c">
+            <BuildOrder>187</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_err.c">
+            <BuildOrder>188</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_ess.c">
+            <BuildOrder>189</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_io.c">
+            <BuildOrder>190</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_kari.c">
+            <BuildOrder>191</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_kem.c">
+            <BuildOrder>192</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_kemri.c">
+            <BuildOrder>193</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_lib.c">
+            <BuildOrder>194</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_pwri.c">
+            <BuildOrder>195</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_rsa.c">
+            <BuildOrder>196</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_sd.c">
+            <BuildOrder>197</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cms\cms_smime.c">
+            <BuildOrder>198</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\comp\comp_err.c">
+            <BuildOrder>202</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\comp\comp_lib.c">
+            <BuildOrder>203</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\comp\c_brotli.c">
+            <BuildOrder>199</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\comp\c_zlib.c">
+            <BuildOrder>200</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\comp\c_zstd.c">
+            <BuildOrder>201</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\comp_methods.c">
+            <BuildOrder>204</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_api.c">
+            <BuildOrder>205</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_def.c">
+            <BuildOrder>206</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_err.c">
+            <BuildOrder>207</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_lib.c">
+            <BuildOrder>208</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_mall.c">
+            <BuildOrder>209</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_mod.c">
+            <BuildOrder>210</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_sap.c">
+            <BuildOrder>211</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\conf\conf_ssl.c">
+            <BuildOrder>212</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\context.c">
+            <BuildOrder>213</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\core_algorithm.c">
+            <BuildOrder>214</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\core_fetch.c">
+            <BuildOrder>215</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\core_namemap.c">
+            <BuildOrder>216</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cpt_err.c">
+            <BuildOrder>217</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cpuid.c">
+            <BuildOrder>218</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\crmf\crmf_asn.c">
+            <BuildOrder>219</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\crmf\crmf_err.c">
+            <BuildOrder>220</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\crmf\crmf_lib.c">
+            <BuildOrder>221</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\crmf\crmf_pbm.c">
+            <BuildOrder>222</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cryptlib.c">
+            <BuildOrder>223</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ctype.c">
+            <BuildOrder>234</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_b64.c">
+            <BuildOrder>224</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_err.c">
+            <BuildOrder>225</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_log.c">
+            <BuildOrder>226</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_oct.c">
+            <BuildOrder>227</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_policy.c">
+            <BuildOrder>228</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_prn.c">
+            <BuildOrder>229</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_sct.c">
+            <BuildOrder>230</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_sct_ctx.c">
+            <BuildOrder>231</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_vfy.c">
+            <BuildOrder>232</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ct\ct_x509v3.c">
+            <BuildOrder>233</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\cversion.c">
+            <BuildOrder>235</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\defaults.c">
+            <BuildOrder>236</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\der_writer.c">
+            <BuildOrder>237</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\cbc_cksm.c">
+            <BuildOrder>238</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\cbc_enc.c">
+            <BuildOrder>239</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\cfb64ede.c">
+            <BuildOrder>240</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\cfb64enc.c">
+            <BuildOrder>241</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\cfb_enc.c">
+            <BuildOrder>242</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\des_enc.c">
+            <BuildOrder>243</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\ecb3_enc.c">
+            <BuildOrder>244</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\ecb_enc.c">
+            <BuildOrder>245</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\fcrypt.c">
+            <BuildOrder>246</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\fcrypt_b.c">
+            <BuildOrder>247</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\ofb64ede.c">
+            <BuildOrder>248</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\ofb64enc.c">
+            <BuildOrder>249</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\ofb_enc.c">
+            <BuildOrder>250</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\pcbc_enc.c">
+            <BuildOrder>251</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\qud_cksm.c">
+            <BuildOrder>252</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\rand_key.c">
+            <BuildOrder>253</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\set_key.c">
+            <BuildOrder>254</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\str2key.c">
+            <BuildOrder>255</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\des\xcbc_enc.c">
+            <BuildOrder>256</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\deterministic_nonce.c">
+            <BuildOrder>257</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_ameth.c">
+            <BuildOrder>258</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_asn1.c">
+            <BuildOrder>259</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_backend.c">
+            <BuildOrder>260</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_check.c">
+            <BuildOrder>261</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_depr.c">
+            <BuildOrder>262</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_err.c">
+            <BuildOrder>263</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_gen.c">
+            <BuildOrder>264</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_group_params.c">
+            <BuildOrder>265</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_kdf.c">
+            <BuildOrder>266</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_key.c">
+            <BuildOrder>267</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_lib.c">
+            <BuildOrder>268</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_meth.c">
+            <BuildOrder>269</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_prn.c">
+            <BuildOrder>270</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dh\dh_rfc5114.c">
+            <BuildOrder>271</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_ameth.c">
+            <BuildOrder>272</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_asn1.c">
+            <BuildOrder>273</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_backend.c">
+            <BuildOrder>274</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_check.c">
+            <BuildOrder>275</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_depr.c">
+            <BuildOrder>276</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_err.c">
+            <BuildOrder>277</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_gen.c">
+            <BuildOrder>278</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_key.c">
+            <BuildOrder>279</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_lib.c">
+            <BuildOrder>280</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_meth.c">
+            <BuildOrder>281</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_ossl.c">
+            <BuildOrder>282</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_prn.c">
+            <BuildOrder>283</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_sign.c">
+            <BuildOrder>284</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dsa\dsa_vrf.c">
+            <BuildOrder>285</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_dl.c">
+            <BuildOrder>286</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_dlfcn.c">
+            <BuildOrder>287</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_err.c">
+            <BuildOrder>288</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_lib.c">
+            <BuildOrder>289</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_openssl.c">
+            <BuildOrder>290</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_vms.c">
+            <BuildOrder>291</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\dso\dso_win32.c">
+            <BuildOrder>292</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ebcdic.c">
+            <BuildOrder>293</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve25519.c">
+            <BuildOrder>294</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\arch_32\f_impl32.c">
+            <BuildOrder>295</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\arch_64\f_impl64.c">
+            <BuildOrder>296</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\curve448.c">
+            <BuildOrder>297</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\curve448_tables.c">
+            <BuildOrder>298</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\eddsa.c">
+            <BuildOrder>299</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\f_generic.c">
+            <BuildOrder>300</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\curve448\scalar.c">
+            <BuildOrder>301</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec2_oct.c">
+            <BuildOrder>302</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec2_smpl.c">
+            <BuildOrder>303</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecdh_kdf.c">
+            <BuildOrder>318</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecdh_ossl.c">
+            <BuildOrder>319</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecdsa_ossl.c">
+            <BuildOrder>320</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecdsa_sign.c">
+            <BuildOrder>321</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecdsa_vrf.c">
+            <BuildOrder>322</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\eck_prn.c">
+            <BuildOrder>323</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecp_mont.c">
+            <BuildOrder>324</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecp_nist.c">
+            <BuildOrder>325</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecp_oct.c">
+            <BuildOrder>326</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecp_smpl.c">
+            <BuildOrder>327</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecx_backend.c">
+            <BuildOrder>328</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecx_key.c">
+            <BuildOrder>329</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ecx_meth.c">
+            <BuildOrder>330</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_ameth.c">
+            <BuildOrder>304</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_asn1.c">
+            <BuildOrder>305</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_backend.c">
+            <BuildOrder>306</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_check.c">
+            <BuildOrder>307</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_curve.c">
+            <BuildOrder>308</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_cvt.c">
+            <BuildOrder>309</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_deprecated.c">
+            <BuildOrder>310</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_err.c">
+            <BuildOrder>311</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_key.c">
+            <BuildOrder>312</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_kmeth.c">
+            <BuildOrder>313</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_lib.c">
+            <BuildOrder>314</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_mult.c">
+            <BuildOrder>315</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_oct.c">
+            <BuildOrder>316</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ec\ec_print.c">
+            <BuildOrder>317</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\decoder_err.c">
+            <BuildOrder>331</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\decoder_lib.c">
+            <BuildOrder>332</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\decoder_meth.c">
+            <BuildOrder>333</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\decoder_pkey.c">
+            <BuildOrder>334</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\encoder_err.c">
+            <BuildOrder>335</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\encoder_lib.c">
+            <BuildOrder>336</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\encoder_meth.c">
+            <BuildOrder>337</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\encode_decode\encoder_pkey.c">
+            <BuildOrder>338</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err.c">
+            <BuildOrder>339</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err_all.c">
+            <BuildOrder>340</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err_all_legacy.c">
+            <BuildOrder>341</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err_blocks.c">
+            <BuildOrder>342</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err_mark.c">
+            <BuildOrder>343</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err_prn.c">
+            <BuildOrder>344</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\err\err_save.c">
+            <BuildOrder>345</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ess\ess_asn1.c">
+            <BuildOrder>346</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ess\ess_err.c">
+            <BuildOrder>347</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ess\ess_lib.c">
+            <BuildOrder>348</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\asymcipher.c">
+            <BuildOrder>349</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\bio_b64.c">
+            <BuildOrder>350</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\bio_enc.c">
+            <BuildOrder>351</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\bio_md.c">
+            <BuildOrder>352</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\ctrl_params_translate.c">
+            <BuildOrder>355</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\c_allc.c">
+            <BuildOrder>353</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\c_alld.c">
+            <BuildOrder>354</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\dh_ctrl.c">
+            <BuildOrder>356</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\dh_support.c">
+            <BuildOrder>357</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\digest.c">
+            <BuildOrder>358</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\dsa_ctrl.c">
+            <BuildOrder>359</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\ec_ctrl.c">
+            <BuildOrder>380</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\ec_support.c">
+            <BuildOrder>381</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\encode.c">
+            <BuildOrder>384</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\enc_b64_avx2.c">
+            <BuildOrder>382</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\enc_b64_scalar.c">
+            <BuildOrder>383</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_cnf.c">
+            <BuildOrder>385</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_enc.c">
+            <BuildOrder>386</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_err.c">
+            <BuildOrder>387</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_fetch.c">
+            <BuildOrder>388</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_key.c">
+            <BuildOrder>389</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_lib.c">
+            <BuildOrder>390</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_pbe.c">
+            <BuildOrder>391</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_pkey.c">
+            <BuildOrder>392</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_pkey_type.c">
+            <BuildOrder>393</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_rand.c">
+            <BuildOrder>394</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\evp_utils.c">
+            <BuildOrder>395</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\exchange.c">
+            <BuildOrder>396</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_aes.c">
+            <BuildOrder>360</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_aes_cbc_hmac_sha1.c">
+            <BuildOrder>361</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_aes_cbc_hmac_sha256.c">
+            <BuildOrder>362</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_aria.c">
+            <BuildOrder>363</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_bf.c">
+            <BuildOrder>364</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_camellia.c">
+            <BuildOrder>365</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_cast.c">
+            <BuildOrder>366</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_chacha20_poly1305.c">
+            <BuildOrder>367</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_des.c">
+            <BuildOrder>368</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_des3.c">
+            <BuildOrder>369</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_idea.c">
+            <BuildOrder>370</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_null.c">
+            <BuildOrder>371</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_old.c">
+            <BuildOrder>372</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_rc2.c">
+            <BuildOrder>373</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_rc4.c">
+            <BuildOrder>374</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_rc4_hmac_md5.c">
+            <BuildOrder>375</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_rc5.c">
+            <BuildOrder>376</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_seed.c">
+            <BuildOrder>377</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_sm4.c">
+            <BuildOrder>378</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\e_xcbc_d.c">
+            <BuildOrder>379</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\kdf_lib.c">
+            <BuildOrder>397</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\kdf_meth.c">
+            <BuildOrder>398</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\kem.c">
+            <BuildOrder>399</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\keymgmt_lib.c">
+            <BuildOrder>400</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\keymgmt_meth.c">
+            <BuildOrder>401</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_blake2.c">
+            <BuildOrder>402</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_md4.c">
+            <BuildOrder>403</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_md5.c">
+            <BuildOrder>404</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_md5_sha1.c">
+            <BuildOrder>405</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_mdc2.c">
+            <BuildOrder>406</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_ripemd.c">
+            <BuildOrder>407</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_sha.c">
+            <BuildOrder>408</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\legacy_wp.c">
+            <BuildOrder>409</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\mac_lib.c">
+            <BuildOrder>412</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\mac_meth.c">
+            <BuildOrder>413</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\m_null.c">
+            <BuildOrder>410</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\m_sigver.c">
+            <BuildOrder>411</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\names.c">
+            <BuildOrder>414</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p5_crpt.c">
+            <BuildOrder>415</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p5_crpt2.c">
+            <BuildOrder>416</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\pbe_scrypt.c">
+            <BuildOrder>425</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\pmeth_check.c">
+            <BuildOrder>426</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\pmeth_gn.c">
+            <BuildOrder>427</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\pmeth_lib.c">
+            <BuildOrder>428</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_dec.c">
+            <BuildOrder>417</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_enc.c">
+            <BuildOrder>418</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_legacy.c">
+            <BuildOrder>419</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_lib.c">
+            <BuildOrder>420</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_open.c">
+            <BuildOrder>421</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_seal.c">
+            <BuildOrder>422</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_sign.c">
+            <BuildOrder>423</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\p_verify.c">
+            <BuildOrder>424</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\signature.c">
+            <BuildOrder>430</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\skeymgmt_meth.c">
+            <BuildOrder>431</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\evp\s_lib.c">
+            <BuildOrder>429</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ex_data.c">
+            <BuildOrder>432</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_backend.c">
+            <BuildOrder>433</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_dh.c">
+            <BuildOrder>434</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_key_generate.c">
+            <BuildOrder>435</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_key_validate.c">
+            <BuildOrder>436</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_params.c">
+            <BuildOrder>437</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_params_generate.c">
+            <BuildOrder>438</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ffc\ffc_params_validate.c">
+            <BuildOrder>439</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\getenv.c">
+            <BuildOrder>440</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\hashtable\hashfunc.c">
+            <BuildOrder>441</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\hashtable\hashtable.c">
+            <BuildOrder>442</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\hmac\hmac.c">
+            <BuildOrder>443</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\hpke\hpke.c">
+            <BuildOrder>444</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\hpke\hpke_util.c">
+            <BuildOrder>445</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\http\http_client.c">
+            <BuildOrder>446</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\http\http_err.c">
+            <BuildOrder>447</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\http\http_lib.c">
+            <BuildOrder>448</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\idea\i_cbc.c">
+            <BuildOrder>449</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\idea\i_cfb64.c">
+            <BuildOrder>450</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\idea\i_ecb.c">
+            <BuildOrder>451</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\idea\i_ofb64.c">
+            <BuildOrder>452</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\idea\i_skey.c">
+            <BuildOrder>453</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\indicator_core.c">
+            <BuildOrder>454</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\info.c">
+            <BuildOrder>455</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\init.c">
+            <BuildOrder>456</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\initthread.c">
+            <BuildOrder>457</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\kdf\kdf_err.c">
+            <BuildOrder>458</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\lhash\lhash.c">
+            <BuildOrder>460</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\lhash\lh_stats.c">
+            <BuildOrder>459</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\md4\md4_dgst.c">
+            <BuildOrder>461</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\md4\md4_one.c">
+            <BuildOrder>462</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\md5\md5_dgst.c">
+            <BuildOrder>463</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\md5\md5_one.c">
+            <BuildOrder>464</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\md5\md5_sha1.c">
+            <BuildOrder>465</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\mdc2\mdc2dgst.c">
+            <BuildOrder>467</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\mdc2\mdc2_one.c">
+            <BuildOrder>466</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\mem.c">
+            <BuildOrder>468</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\mem_clr.c">
+            <BuildOrder>469</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\mem_sec.c">
+            <BuildOrder>470</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_encoders.c">
+            <BuildOrder>471</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_key.c">
+            <BuildOrder>472</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_key_compress.c">
+            <BuildOrder>473</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_matrix.c">
+            <BuildOrder>474</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_ntt.c">
+            <BuildOrder>475</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_params.c">
+            <BuildOrder>476</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_sample.c">
+            <BuildOrder>477</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_dsa\ml_dsa_sign.c">
+            <BuildOrder>478</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ml_kem\ml_kem.c">
+            <BuildOrder>479</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\cbc128.c">
+            <BuildOrder>480</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\ccm128.c">
+            <BuildOrder>481</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\cfb128.c">
+            <BuildOrder>482</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\ctr128.c">
+            <BuildOrder>483</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\cts128.c">
+            <BuildOrder>484</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\gcm128.c">
+            <BuildOrder>485</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\ocb128.c">
+            <BuildOrder>486</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\ofb128.c">
+            <BuildOrder>487</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\siv128.c">
+            <BuildOrder>488</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\wrap128.c">
+            <BuildOrder>489</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\xts128.c">
+            <BuildOrder>490</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\modes\xts128gb.c">
+            <BuildOrder>491</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\objects\obj_dat.c">
+            <BuildOrder>497</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\objects\obj_err.c">
+            <BuildOrder>498</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\objects\obj_lib.c">
+            <BuildOrder>499</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\objects\obj_xref.c">
+            <BuildOrder>500</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\objects\o_names.c">
+            <BuildOrder>496</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_asn.c">
+            <BuildOrder>501</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_cl.c">
+            <BuildOrder>502</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_err.c">
+            <BuildOrder>503</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_ext.c">
+            <BuildOrder>504</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_http.c">
+            <BuildOrder>505</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_lib.c">
+            <BuildOrder>506</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_prn.c">
+            <BuildOrder>507</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_srv.c">
+            <BuildOrder>508</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\ocsp_vfy.c">
+            <BuildOrder>509</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ocsp\v3_ocsp.c">
+            <BuildOrder>510</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\o_dir.c">
+            <BuildOrder>492</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\o_fopen.c">
+            <BuildOrder>493</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\o_init.c">
+            <BuildOrder>494</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\o_str.c">
+            <BuildOrder>495</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\packet.c">
+            <BuildOrder>511</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\params.c">
+            <BuildOrder>514</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\params_dup.c">
+            <BuildOrder>515</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\params_from_text.c">
+            <BuildOrder>516</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\param_build.c">
+            <BuildOrder>512</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\param_build_set.c">
+            <BuildOrder>513</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\passphrase.c">
+            <BuildOrder>517</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_all.c">
+            <BuildOrder>518</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_err.c">
+            <BuildOrder>519</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_info.c">
+            <BuildOrder>520</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_lib.c">
+            <BuildOrder>521</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_oth.c">
+            <BuildOrder>522</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_pk8.c">
+            <BuildOrder>523</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_pkey.c">
+            <BuildOrder>524</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_sign.c">
+            <BuildOrder>525</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_x509.c">
+            <BuildOrder>526</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pem_xaux.c">
+            <BuildOrder>527</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pem\pvkfmt.c">
+            <BuildOrder>528</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_add.c">
+            <BuildOrder>529</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_asn.c">
+            <BuildOrder>530</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_attr.c">
+            <BuildOrder>531</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_crpt.c">
+            <BuildOrder>532</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_crt.c">
+            <BuildOrder>533</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_decr.c">
+            <BuildOrder>534</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_init.c">
+            <BuildOrder>535</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_key.c">
+            <BuildOrder>536</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_kiss.c">
+            <BuildOrder>537</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_mutl.c">
+            <BuildOrder>538</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_npas.c">
+            <BuildOrder>539</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_p8d.c">
+            <BuildOrder>540</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_p8e.c">
+            <BuildOrder>541</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_sbag.c">
+            <BuildOrder>542</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\p12_utl.c">
+            <BuildOrder>543</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs12\pk12err.c">
+            <BuildOrder>544</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\bio_pk7.c">
+            <BuildOrder>545</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pk7_asn1.c">
+            <BuildOrder>546</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pk7_attr.c">
+            <BuildOrder>547</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pk7_doit.c">
+            <BuildOrder>548</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pk7_lib.c">
+            <BuildOrder>549</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pk7_mime.c">
+            <BuildOrder>550</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pk7_smime.c">
+            <BuildOrder>551</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\pkcs7\pkcs7err.c">
+            <BuildOrder>552</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\poly1305\poly1305.c">
+            <BuildOrder>553</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\property\defn_cache.c">
+            <BuildOrder>554</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\property\property.c">
+            <BuildOrder>555</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\property\property_err.c">
+            <BuildOrder>556</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\property\property_parse.c">
+            <BuildOrder>557</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\property\property_query.c">
+            <BuildOrder>558</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\property\property_string.c">
+            <BuildOrder>559</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\provider.c">
+            <BuildOrder>560</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\provider_child.c">
+            <BuildOrder>561</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\provider_conf.c">
+            <BuildOrder>562</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\provider_core.c">
+            <BuildOrder>563</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\provider_predefined.c">
+            <BuildOrder>564</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\punycode.c">
+            <BuildOrder>565</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\quic_vlint.c">
+            <BuildOrder>566</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\prov_seed.c">
+            <BuildOrder>567</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\randfile.c">
+            <BuildOrder>574</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\rand_deprecated.c">
+            <BuildOrder>568</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\rand_err.c">
+            <BuildOrder>569</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\rand_lib.c">
+            <BuildOrder>570</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\rand_meth.c">
+            <BuildOrder>571</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\rand_pool.c">
+            <BuildOrder>572</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rand\rand_uniform.c">
+            <BuildOrder>573</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rbtree\rbtree.c">
+            <BuildOrder>575</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc2\rc2cfb64.c">
+            <BuildOrder>579</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc2\rc2ofb64.c">
+            <BuildOrder>580</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc2\rc2_cbc.c">
+            <BuildOrder>576</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc2\rc2_ecb.c">
+            <BuildOrder>577</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc2\rc2_skey.c">
+            <BuildOrder>578</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc4\rc4_enc.c">
+            <BuildOrder>581</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rc4\rc4_skey.c">
+            <BuildOrder>582</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ripemd\rmd_dgst.c">
+            <BuildOrder>583</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ripemd\rmd_one.c">
+            <BuildOrder>584</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_ameth.c">
+            <BuildOrder>585</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_asn1.c">
+            <BuildOrder>586</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_backend.c">
+            <BuildOrder>587</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_chk.c">
+            <BuildOrder>588</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_crpt.c">
+            <BuildOrder>589</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_depr.c">
+            <BuildOrder>590</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_err.c">
+            <BuildOrder>591</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_gen.c">
+            <BuildOrder>592</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_lib.c">
+            <BuildOrder>593</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_meth.c">
+            <BuildOrder>594</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_mp.c">
+            <BuildOrder>595</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_mp_names.c">
+            <BuildOrder>596</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_none.c">
+            <BuildOrder>597</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_oaep.c">
+            <BuildOrder>598</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_ossl.c">
+            <BuildOrder>599</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_pk1.c">
+            <BuildOrder>600</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_prn.c">
+            <BuildOrder>601</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_pss.c">
+            <BuildOrder>602</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_saos.c">
+            <BuildOrder>603</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_schemes.c">
+            <BuildOrder>604</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_sign.c">
+            <BuildOrder>605</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_sp800_56b_check.c">
+            <BuildOrder>606</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_sp800_56b_gen.c">
+            <BuildOrder>607</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_x931.c">
+            <BuildOrder>608</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\rsa\rsa_x931g.c">
+            <BuildOrder>609</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\seed\seed.c">
+            <BuildOrder>610</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\seed\seed_cbc.c">
+            <BuildOrder>611</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\seed\seed_cfb.c">
+            <BuildOrder>612</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\seed\seed_ecb.c">
+            <BuildOrder>613</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\seed\seed_ofb.c">
+            <BuildOrder>614</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\self_test_core.c">
+            <BuildOrder>615</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\keccak1600.c">
+            <BuildOrder>616</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\sha1dgst.c">
+            <BuildOrder>618</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\sha1_one.c">
+            <BuildOrder>617</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\sha256.c">
+            <BuildOrder>619</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\sha3.c">
+            <BuildOrder>620</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\sha3_encode.c">
+            <BuildOrder>621</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sha\sha512.c">
+            <BuildOrder>622</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\siphash\siphash.c">
+            <BuildOrder>623</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sleep.c">
+            <BuildOrder>624</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_adrs.c">
+            <BuildOrder>625</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_dsa.c">
+            <BuildOrder>626</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_dsa_hash_ctx.c">
+            <BuildOrder>627</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_dsa_key.c">
+            <BuildOrder>628</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_fors.c">
+            <BuildOrder>629</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_hash.c">
+            <BuildOrder>630</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_hypertree.c">
+            <BuildOrder>631</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_params.c">
+            <BuildOrder>632</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_wots.c">
+            <BuildOrder>633</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\slh_dsa\slh_xmss.c">
+            <BuildOrder>634</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm2\sm2_crypt.c">
+            <BuildOrder>635</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm2\sm2_err.c">
+            <BuildOrder>636</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm2\sm2_key.c">
+            <BuildOrder>637</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm2\sm2_sign.c">
+            <BuildOrder>638</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm3\legacy_sm3.c">
+            <BuildOrder>639</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm3\sm3.c">
+            <BuildOrder>640</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sm4\sm4.c">
+            <BuildOrder>641</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\sparse_array.c">
+            <BuildOrder>642</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\srp\srp_lib.c">
+            <BuildOrder>643</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\srp\srp_vfy.c">
+            <BuildOrder>644</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ssl_err.c">
+            <BuildOrder>645</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\stack\stack.c">
+            <BuildOrder>646</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_err.c">
+            <BuildOrder>647</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_init.c">
+            <BuildOrder>648</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_lib.c">
+            <BuildOrder>649</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_meth.c">
+            <BuildOrder>650</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_register.c">
+            <BuildOrder>651</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_result.c">
+            <BuildOrder>652</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\store\store_strings.c">
+            <BuildOrder>653</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\threads_common.c">
+            <BuildOrder>660</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\threads_lib.c">
+            <BuildOrder>661</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\threads_none.c">
+            <BuildOrder>662</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\threads_pthread.c">
+            <BuildOrder>663</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\threads_win.c">
+            <BuildOrder>664</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\thread\api.c">
+            <BuildOrder>654</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\thread\arch.c">
+            <BuildOrder>655</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\thread\arch\thread_none.c">
+            <BuildOrder>656</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\thread\arch\thread_posix.c">
+            <BuildOrder>657</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\thread\arch\thread_win.c">
+            <BuildOrder>658</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\thread\internal.c">
+            <BuildOrder>659</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\time.c">
+            <BuildOrder>665</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\trace.c">
+            <BuildOrder>666</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_asn1.c">
+            <BuildOrder>667</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_conf.c">
+            <BuildOrder>668</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_err.c">
+            <BuildOrder>669</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_lib.c">
+            <BuildOrder>670</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_req_print.c">
+            <BuildOrder>671</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_req_utils.c">
+            <BuildOrder>672</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_rsp_print.c">
+            <BuildOrder>673</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_rsp_sign.c">
+            <BuildOrder>674</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_rsp_utils.c">
+            <BuildOrder>675</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_rsp_verify.c">
+            <BuildOrder>676</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ts\ts_verify_ctx.c">
+            <BuildOrder>677</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\txt_db\txt_db.c">
+            <BuildOrder>678</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\uid.c">
+            <BuildOrder>684</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ui\ui_err.c">
+            <BuildOrder>679</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ui\ui_lib.c">
+            <BuildOrder>680</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ui\ui_null.c">
+            <BuildOrder>681</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ui\ui_openssl.c">
+            <BuildOrder>682</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\ui\ui_util.c">
+            <BuildOrder>683</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\whrlpool\wp_block.c">
+            <BuildOrder>685</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\whrlpool\wp_dgst.c">
+            <BuildOrder>686</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\by_dir.c">
+            <BuildOrder>687</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\by_file.c">
+            <BuildOrder>688</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\by_store.c">
+            <BuildOrder>689</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\pcy_cache.c">
+            <BuildOrder>690</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\pcy_data.c">
+            <BuildOrder>691</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\pcy_lib.c">
+            <BuildOrder>692</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\pcy_map.c">
+            <BuildOrder>693</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\pcy_node.c">
+            <BuildOrder>694</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\pcy_tree.c">
+            <BuildOrder>695</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\t_acert.c">
+            <BuildOrder>696</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\t_crl.c">
+            <BuildOrder>697</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\t_req.c">
+            <BuildOrder>698</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\t_x509.c">
+            <BuildOrder>699</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3err.c">
+            <BuildOrder>750</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_aaa.c">
+            <BuildOrder>700</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_ac_tgt.c">
+            <BuildOrder>701</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_addr.c">
+            <BuildOrder>702</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_admis.c">
+            <BuildOrder>703</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_akeya.c">
+            <BuildOrder>704</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_akid.c">
+            <BuildOrder>705</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_asid.c">
+            <BuildOrder>706</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_attrdesc.c">
+            <BuildOrder>707</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_attrmap.c">
+            <BuildOrder>708</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_audit_id.c">
+            <BuildOrder>709</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_authattid.c">
+            <BuildOrder>710</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_battcons.c">
+            <BuildOrder>711</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_bcons.c">
+            <BuildOrder>712</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_bitst.c">
+            <BuildOrder>713</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_conf.c">
+            <BuildOrder>714</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_cpols.c">
+            <BuildOrder>715</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_crld.c">
+            <BuildOrder>716</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_enum.c">
+            <BuildOrder>717</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_extku.c">
+            <BuildOrder>718</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_genn.c">
+            <BuildOrder>719</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_group_ac.c">
+            <BuildOrder>720</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_ia5.c">
+            <BuildOrder>721</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_ind_iss.c">
+            <BuildOrder>722</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_info.c">
+            <BuildOrder>723</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_int.c">
+            <BuildOrder>724</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_iobo.c">
+            <BuildOrder>725</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_ist.c">
+            <BuildOrder>726</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_lib.c">
+            <BuildOrder>727</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_ncons.c">
+            <BuildOrder>728</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_no_ass.c">
+            <BuildOrder>729</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_no_rev_avail.c">
+            <BuildOrder>730</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_pci.c">
+            <BuildOrder>731</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_pcia.c">
+            <BuildOrder>732</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_pcons.c">
+            <BuildOrder>733</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_pku.c">
+            <BuildOrder>734</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_pmaps.c">
+            <BuildOrder>735</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_prn.c">
+            <BuildOrder>736</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_purp.c">
+            <BuildOrder>737</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_rolespec.c">
+            <BuildOrder>738</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_san.c">
+            <BuildOrder>739</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_sda.c">
+            <BuildOrder>740</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_single_use.c">
+            <BuildOrder>741</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_skid.c">
+            <BuildOrder>742</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_soa_id.c">
+            <BuildOrder>743</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_sxnet.c">
+            <BuildOrder>744</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_timespec.c">
+            <BuildOrder>745</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_tlsf.c">
+            <BuildOrder>746</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_usernotice.c">
+            <BuildOrder>747</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_utf8.c">
+            <BuildOrder>748</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\v3_utl.c">
+            <BuildOrder>749</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509aset.c">
+            <BuildOrder>769</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509cset.c">
+            <BuildOrder>770</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509name.c">
+            <BuildOrder>771</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509rset.c">
+            <BuildOrder>772</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509spki.c">
+            <BuildOrder>773</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509type.c">
+            <BuildOrder>774</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_acert.c">
+            <BuildOrder>751</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_att.c">
+            <BuildOrder>752</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_cmp.c">
+            <BuildOrder>753</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_d2.c">
+            <BuildOrder>754</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_def.c">
+            <BuildOrder>755</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_err.c">
+            <BuildOrder>756</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_ext.c">
+            <BuildOrder>757</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_lu.c">
+            <BuildOrder>758</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_meth.c">
+            <BuildOrder>759</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_obj.c">
+            <BuildOrder>760</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_r2x.c">
+            <BuildOrder>761</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_req.c">
+            <BuildOrder>762</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_set.c">
+            <BuildOrder>763</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_trust.c">
+            <BuildOrder>764</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_txt.c">
+            <BuildOrder>765</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_v3.c">
+            <BuildOrder>766</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_vfy.c">
+            <BuildOrder>767</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x509_vpm.c">
+            <BuildOrder>768</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_all.c">
+            <BuildOrder>775</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_attrib.c">
+            <BuildOrder>776</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_crl.c">
+            <BuildOrder>777</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_exten.c">
+            <BuildOrder>778</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_ietfatt.c">
+            <BuildOrder>779</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_name.c">
+            <BuildOrder>780</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_pubkey.c">
+            <BuildOrder>781</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_req.c">
+            <BuildOrder>782</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_x509.c">
+            <BuildOrder>783</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\crypto\x509\x_x509a.c">
+            <BuildOrder>784</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\baseprov.c">
+            <BuildOrder>785</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\bio_prov.c">
+            <BuildOrder>786</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\capabilities.c">
+            <BuildOrder>787</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_digests_gen.c">
+            <BuildOrder>788</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_dsa_gen.c">
+            <BuildOrder>789</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_dsa_key.c">
+            <BuildOrder>790</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_dsa_sig.c">
+            <BuildOrder>791</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ecx_gen.c">
+            <BuildOrder>795</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ecx_key.c">
+            <BuildOrder>796</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ec_gen.c">
+            <BuildOrder>792</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ec_key.c">
+            <BuildOrder>793</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ec_sig.c">
+            <BuildOrder>794</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_hkdf_gen.c">
+            <BuildOrder>797</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ml_dsa_gen.c">
+            <BuildOrder>798</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_ml_dsa_key.c">
+            <BuildOrder>799</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_rsa_gen.c">
+            <BuildOrder>800</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_rsa_key.c">
+            <BuildOrder>801</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_rsa_sig.c">
+            <BuildOrder>802</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_slh_dsa_gen.c">
+            <BuildOrder>803</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_slh_dsa_key.c">
+            <BuildOrder>804</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_sm2_gen.c">
+            <BuildOrder>805</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_sm2_key.c">
+            <BuildOrder>806</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_sm2_sig.c">
+            <BuildOrder>807</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\der\der_wrap_gen.c">
+            <BuildOrder>808</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\digest_to_nid.c">
+            <BuildOrder>809</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\provider_ctx.c">
+            <BuildOrder>810</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\provider_err.c">
+            <BuildOrder>811</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\provider_seeding.c">
+            <BuildOrder>812</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\provider_util.c">
+            <BuildOrder>813</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\securitycheck.c">
+            <BuildOrder>814</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\common\securitycheck_default.c">
+            <BuildOrder>815</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\defltprov.c">
+            <BuildOrder>816</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\asymciphers\rsa_enc.c">
+            <BuildOrder>817</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\asymciphers\sm2_enc.c">
+            <BuildOrder>818</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon.c">
+            <BuildOrder>873</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon_block.c">
+            <BuildOrder>874</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon_ccm.c">
+            <BuildOrder>875</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon_ccm_hw.c">
+            <BuildOrder>876</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon_gcm.c">
+            <BuildOrder>877</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon_gcm_hw.c">
+            <BuildOrder>878</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\ciphercommon_hw.c">
+            <BuildOrder>879</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes.c">
+            <BuildOrder>819</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha.c">
+            <BuildOrder>820</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha1_etm_hw.c">
+            <BuildOrder>821</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha1_hw.c">
+            <BuildOrder>822</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha256_etm_hw.c">
+            <BuildOrder>823</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha256_hw.c">
+            <BuildOrder>824</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha512_etm_hw.c">
+            <BuildOrder>825</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cbc_hmac_sha_etm.c">
+            <BuildOrder>826</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_ccm.c">
+            <BuildOrder>827</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_ccm_hw.c">
+            <BuildOrder>828</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_cfb_hw.c">
+            <BuildOrder>829</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_gcm.c">
+            <BuildOrder>830</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_gcm_hw.c">
+            <BuildOrder>831</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_gcm_siv.c">
+            <BuildOrder>832</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_gcm_siv_hw.c">
+            <BuildOrder>833</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_gcm_siv_polyval.c">
+            <BuildOrder>834</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_hw.c">
+            <BuildOrder>835</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_ocb.c">
+            <BuildOrder>836</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_ocb_hw.c">
+            <BuildOrder>837</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_siv.c">
+            <BuildOrder>838</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_siv_hw.c">
+            <BuildOrder>839</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_wrp.c">
+            <BuildOrder>840</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_xts.c">
+            <BuildOrder>841</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_xts_fips.c">
+            <BuildOrder>842</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aes_xts_hw.c">
+            <BuildOrder>843</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aria.c">
+            <BuildOrder>844</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aria_ccm.c">
+            <BuildOrder>845</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aria_ccm_hw.c">
+            <BuildOrder>846</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aria_gcm.c">
+            <BuildOrder>847</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aria_gcm_hw.c">
+            <BuildOrder>848</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_aria_hw.c">
+            <BuildOrder>849</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_camellia.c">
+            <BuildOrder>850</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_camellia_hw.c">
+            <BuildOrder>851</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_chacha20.c">
+            <BuildOrder>852</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_chacha20_hw.c">
+            <BuildOrder>853</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_chacha20_poly1305.c">
+            <BuildOrder>854</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_chacha20_poly1305_hw.c">
+            <BuildOrder>855</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_cts.c">
+            <BuildOrder>856</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_null.c">
+            <BuildOrder>857</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4.c">
+            <BuildOrder>858</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_ccm.c">
+            <BuildOrder>859</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_ccm_hw.c">
+            <BuildOrder>860</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_gcm.c">
+            <BuildOrder>861</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_gcm_hw.c">
+            <BuildOrder>862</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_hw.c">
+            <BuildOrder>863</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_xts.c">
+            <BuildOrder>864</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_sm4_xts_hw.c">
+            <BuildOrder>865</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes.c">
+            <BuildOrder>866</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes_common.c">
+            <BuildOrder>867</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes_default.c">
+            <BuildOrder>868</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes_default_hw.c">
+            <BuildOrder>869</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes_hw.c">
+            <BuildOrder>870</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes_wrap.c">
+            <BuildOrder>871</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\ciphers\cipher_tdes_wrap_hw.c">
+            <BuildOrder>872</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\blake2b_prov.c">
+            <BuildOrder>881</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\blake2s_prov.c">
+            <BuildOrder>882</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\blake2_prov.c">
+            <BuildOrder>880</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\cshake_prov.c">
+            <BuildOrder>883</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\digestcommon.c">
+            <BuildOrder>884</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\md5_prov.c">
+            <BuildOrder>885</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\md5_sha1_prov.c">
+            <BuildOrder>886</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\ml_dsa_mu_prov.c">
+            <BuildOrder>887</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\null_prov.c">
+            <BuildOrder>888</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\ripemd_prov.c">
+            <BuildOrder>889</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\sha2_prov.c">
+            <BuildOrder>890</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\sha3_prov.c">
+            <BuildOrder>891</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\digests\sm3_prov.c">
+            <BuildOrder>892</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\decode_der2key.c">
+            <BuildOrder>893</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\decode_epki2pki.c">
+            <BuildOrder>894</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\decode_msblob2key.c">
+            <BuildOrder>895</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\decode_pem2der.c">
+            <BuildOrder>896</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\decode_pvk2key.c">
+            <BuildOrder>897</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\decode_spki2typespki.c">
+            <BuildOrder>898</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\encode_key2any.c">
+            <BuildOrder>899</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\encode_key2blob.c">
+            <BuildOrder>900</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\encode_key2ms.c">
+            <BuildOrder>901</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\encode_key2text.c">
+            <BuildOrder>902</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\endecoder_common.c">
+            <BuildOrder>903</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\ml_common_codecs.c">
+            <BuildOrder>904</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\ml_dsa_codecs.c">
+            <BuildOrder>905</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\encode_decode\ml_kem_codecs.c">
+            <BuildOrder>906</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\exchange\dh_exch.c">
+            <BuildOrder>907</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\exchange\ecdh_exch.c">
+            <BuildOrder>908</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\exchange\ecx_exch.c">
+            <BuildOrder>909</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\exchange\kdf_exch.c">
+            <BuildOrder>910</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\argon2.c">
+            <BuildOrder>911</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\hkdf.c">
+            <BuildOrder>912</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\hmacdrbg_kdf.c">
+            <BuildOrder>913</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\kbkdf.c">
+            <BuildOrder>914</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\krb5kdf.c">
+            <BuildOrder>915</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\pbkdf2.c">
+            <BuildOrder>916</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\pkcs12kdf.c">
+            <BuildOrder>917</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\scrypt.c">
+            <BuildOrder>918</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\snmpkdf.c">
+            <BuildOrder>919</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\srtpkdf.c">
+            <BuildOrder>920</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\sshkdf.c">
+            <BuildOrder>921</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\sskdf.c">
+            <BuildOrder>922</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\tls1_prf.c">
+            <BuildOrder>923</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kdfs\x942kdf.c">
+            <BuildOrder>924</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kem\ecx_kem.c">
+            <BuildOrder>926</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kem\ec_kem.c">
+            <BuildOrder>925</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kem\kem_util.c">
+            <BuildOrder>927</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kem\mlx_kem.c">
+            <BuildOrder>929</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kem\ml_kem_kem.c">
+            <BuildOrder>928</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\kem\rsa_kem.c">
+            <BuildOrder>930</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\dh_kmgmt.c">
+            <BuildOrder>931</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\dsa_kmgmt.c">
+            <BuildOrder>932</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\ecx_kmgmt.c">
+            <BuildOrder>934</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\ec_kmgmt.c">
+            <BuildOrder>933</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\kdf_legacy_kmgmt.c">
+            <BuildOrder>935</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\mac_legacy_kmgmt.c">
+            <BuildOrder>936</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\mlx_kmgmt.c">
+            <BuildOrder>939</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\ml_dsa_kmgmt.c">
+            <BuildOrder>937</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\ml_kem_kmgmt.c">
+            <BuildOrder>938</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\rsa_kmgmt.c">
+            <BuildOrder>940</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\keymgmt\slh_dsa_kmgmt.c">
+            <BuildOrder>941</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\blake2b_mac.c">
+            <BuildOrder>942</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\blake2s_mac.c">
+            <BuildOrder>943</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\cmac_prov.c">
+            <BuildOrder>944</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\gmac_prov.c">
+            <BuildOrder>945</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\hmac_prov.c">
+            <BuildOrder>946</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\kmac_prov.c">
+            <BuildOrder>947</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\poly1305_prov.c">
+            <BuildOrder>948</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\macs\siphash_prov.c">
+            <BuildOrder>949</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\drbg.c">
+            <BuildOrder>950</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\drbg_ctr.c">
+            <BuildOrder>951</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\drbg_hash.c">
+            <BuildOrder>952</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\drbg_hmac.c">
+            <BuildOrder>953</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\seeding\rand_cpu_x86.c">
+            <BuildOrder>956</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\seeding\rand_tsc.c">
+            <BuildOrder>957</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\seeding\rand_unix.c">
+            <BuildOrder>958</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\seeding\rand_win.c">
+            <BuildOrder>959</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\seed_src.c">
+            <BuildOrder>954</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\seed_src_jitter.c">
+            <BuildOrder>955</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\rands\test_rng.c">
+            <BuildOrder>960</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\dsa_sig.c">
+            <BuildOrder>961</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\ecdsa_sig.c">
+            <BuildOrder>962</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\eddsa_sig.c">
+            <BuildOrder>963</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\mac_legacy_sig.c">
+            <BuildOrder>964</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\ml_dsa_sig.c">
+            <BuildOrder>965</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\rsa_sig.c">
+            <BuildOrder>966</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\slh_dsa_sig.c">
+            <BuildOrder>967</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\signature\sm2_sig.c">
+            <BuildOrder>968</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\skeymgmt\aes_skmgmt.c">
+            <BuildOrder>969</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\skeymgmt\generic.c">
+            <BuildOrder>970</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\storemgmt\file_store.c">
+            <BuildOrder>971</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\storemgmt\file_store_any2obj.c">
+            <BuildOrder>972</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\implementations\storemgmt\winstore_store.c">
+            <BuildOrder>973</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\nullprov.c">
+            <BuildOrder>974</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\providers\prov_running.c">
+            <BuildOrder>975</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\ssl\record\methods\ssl3_cbc.c">
+            <BuildOrder>976</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\3rdParty\openssl402\ssl\record\methods\tls_pad.c">
+            <BuildOrder>977</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="Main.cpp">
+            <BuildOrder>0</BuildOrder>
+        </CppCompile>
+        <BuildConfiguration Include="Base">
+            <Key>Base</Key>
+        </BuildConfiguration>
+        <BuildConfiguration Include="Debug">
+            <Key>Cfg_1</Key>
+            <CfgParent>Base</CfgParent>
+        </BuildConfiguration>
+        <BuildConfiguration Include="Release">
+            <Key>Cfg_2</Key>
+            <CfgParent>Base</CfgParent>
+        </BuildConfiguration>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>CPlusPlusBuilder.Personality.12</Borland.Personality>
+        <Borland.ProjectType>CppStaticLibrary</Borland.ProjectType>
+        <BorlandProject>
+            <CPlusPlusBuilder.Personality>
+                <Source>
+                    <Source Name="MainSource">Main.cpp</Source>
+                </Source>
+                <ProjectProperties>
+                    <ProjectProperties Name="AutoShowDeps">False</ProjectProperties>
+                    <ProjectProperties Name="ManagePaths">True</ProjectProperties>
+                    <ProjectProperties Name="VerifyPackages">True</ProjectProperties>
+                    <ProjectProperties Name="IndexFiles">False</ProjectProperties>
+                </ProjectProperties>
+            </CPlusPlusBuilder.Personality>
+            <Platforms>
+                <Platform value="Win32">True</Platform>
+                <Platform value="Win64">True</Platform>
+                <Platform value="Win64x">True</Platform>
+            </Platforms>
+        </BorlandProject>
+        <ProjectFileVersion>12</ProjectFileVersion>
+    </ProjectExtensions>
+    <Import Project="$(BDS)\Bin\CodeGear.Cpp.Targets"/>
+    <Import Project="$(BDS)\Bin\CodeGear.Cpp.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Cpp.Targets')"/>
+    <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
+</Project>

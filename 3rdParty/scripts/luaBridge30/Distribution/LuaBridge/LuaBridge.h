@@ -1998,7 +1998,7 @@ protected:
         }
     }
 
-    ~expected_base_trivial() noexcept = default;
+    ~expected_base_trivial() = default;
 
     constexpr const T& value() const noexcept
     {
@@ -2747,9 +2747,9 @@ public:
     {
     }
 
-    constexpr Expected(const Expected& other) noexcept(std::is_nothrow_copy_constructible_v<base_type>) = default;
+    constexpr Expected(const Expected& other) = default;
 
-    constexpr Expected(Expected&& other) noexcept(std::is_nothrow_move_constructible_v<base_type>) = default;
+    constexpr Expected(Expected&& other) = default;
 
     template <class U, class G>
     Expected(const Expected<U, G>& other)
@@ -3284,17 +3284,17 @@ namespace luabridge {
 
 struct Result
 {
-    Result() noexcept = default;
+    Result() = default;
 
     Result(std::error_code ec) noexcept
         : m_ec(ec)
     {
     }
 
-    Result(const Result&) noexcept = default;
-    Result(Result&&) noexcept = default;
-    Result& operator=(const Result&) noexcept = default;
-    Result& operator=(Result&&) noexcept = default;
+    Result(const Result&) = default;
+    Result(Result&&) = default;
+    Result& operator=(const Result&) = default;
+    Result& operator=(Result&&) = default;
 
     explicit operator bool() const noexcept
     {
@@ -3336,7 +3336,7 @@ private:
 template <class T>
 struct TypeResult
 {
-    TypeResult() noexcept = default;
+    TypeResult() = default;
 
     template <class U, class = std::enable_if_t<std::is_convertible_v<U, T> && !std::is_same_v<std::decay_t<U>, std::error_code>>>
     TypeResult(U&& value) noexcept
@@ -3441,17 +3441,17 @@ private:
 template <>
 struct TypeResult<void>
 {
-    TypeResult() noexcept = default;
+    TypeResult() = default;
 
     TypeResult(std::error_code ec) noexcept
         : m_ec(ec)
     {
     }
 
-    TypeResult(const TypeResult&) noexcept = default;
-    TypeResult(TypeResult&&) noexcept = default;
-    TypeResult& operator=(const TypeResult&) noexcept = default;
-    TypeResult& operator=(TypeResult&&) noexcept = default;
+    TypeResult(const TypeResult&) = default;
+    TypeResult(TypeResult&&) = default;
+    TypeResult& operator=(const TypeResult&) = default;
+    TypeResult& operator=(TypeResult&&) = default;
 
     explicit operator bool() const noexcept
     {
@@ -7192,7 +7192,7 @@ class FlagSet
     static_assert(std::is_integral_v<T>);
 
 public:
-    constexpr FlagSet() noexcept = default;
+    constexpr FlagSet() = default;
 
     constexpr void set(FlagSet other) noexcept
     {

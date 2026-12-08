@@ -17,6 +17,9 @@ C++Builder karşılıklarıdır.
 | Libssh2Builder | Static library | **TAMAMLANDI** — vendored libssh2 1.11.1 kaynağının tamamı (26 dosya, `Ssh2.vcxproj`'daki liste) Borland/BCC64 için derlendi |
 | Lua547Builder | Static library | **TAMAMLANDI** — vendored Lua 5.4.7 kaynağının tamamı (32 dosya, `Lua547.vcxproj`'daki liste) Borland/BCC64 için derlendi |
 | LuaSolBuilder | Static library | **TAMAMLANDI** — `LuaScriptEngineSol.cpp` (sol2 binding), 3 Dinkumware64 STL conformance gap'i yamalanarak; LibRunner'dan BİLEREK ayrı proje (aşağıya bakın) |
+| LuaBridgeLegacyBuilder | Static library | **TAMAMLANDI** — `LuaScriptEngineLuaBridgeLegacy.cpp` (LuaBridge 2.10 binding); LibRunner'dan BİLEREK ayrı proje, hem include-path çakışması hem derleyici çökmesi nedeniyle (aşağıya bakın) |
+| ChaiScriptBuilder | Static library | **TAMAMLANDI** — `ChaiScriptEngine.cpp` (`CHAISCRIPT_NO_THREADS` ile), LibRunner'dan BİLEREK ayrı proje (aşağıya bakın) |
+| PythonScriptBuilder | Static library | **TAMAMLANDI** — `PythonScriptEngine.cpp` (pybind11+CPython 3.12), LibRunner'dan BİLEREK ayrı proje (aşağıya bakın) |
 
 Win32 (classic BCC32) tarafı şu an ayrıca engelli: paylaşılan `src/` kodu
 `override` (C++11) ve `<mutex>` kullanıyor, classic BCC32 derleyicisi ikisini
@@ -432,11 +435,211 @@ bir digest döndürüyor — tüm zincir (sol2 → CScriptCryptoApi → CCryptoA
 MicrosoftProvider/CNG) Win64 Debug+Release'de PASS. MSVC regresyon kontrolü
 (Debug/x64 tam derleme) temiz, `sol.hpp`'de yeni uyarı yok.
 
+## Scripting: LuaBridge 3.0 (ikinci motor)
+
+`LuaScriptEngineLuaBridge.cpp`, vendored `LuaBridge.h`'de (`3rdParty/scripts/
+luaBridge30/Distribution`) **tek bir conformance-gap deseni**nin 165 farklı
+şablon örneklenmesinde tekrarladığını ortaya çıkardı: birkaç sınıfta (`Expected`,
+`Result`, `TypeResult`, `expected_base_trivial`, `FlagSet`) `= default` ile
+birlikte AÇIK bir `noexcept(std::is_nothrow_*_v<...>)` ifadesi vardı —
+Dinkumware64'ün bu trait'leri hesaplama şekli Clang'ın "hesaplanmış" (implicit)
+exception spec'iyle uyuşmuyordu ("exception specification ... does not match
+the calculated one"). Çözüm: 15 satırdaki açık `noexcept(...)` ifadesi
+kaldırılıp sade `= default` bırakıldı — bu, standardın zaten `=default` için
+otomatik hesapladığı spec'in AYNISI, yani davranışsal olarak hiçbir fark
+yaratmıyor (MSVC'de de sonuç birebir aynı kalıyor, regresyon kontrolüyle
+doğrulandı). Bu motor, sol2'nin aksine LibRunner'a DOĞRUDAN derlendi — debug
+bilgili `.o`'su sadece ~13.6MB (sol2'nin ~80MB'ının çok altında), ayrı bir
+proje gerekmedi.
+
+Bir sözdizimi farkı da bulundu (Borland bug'ı DEĞİL): LuaBridge3'te constructor
+çağrısı sol2'nin `ClassName.new(...)`'i gibi değil, doğrudan `ClassName(...)`
+şeklinde (`CryptoApi(ProviderKind.PROVIDER_MICROSOFT, HashAlgorithm.
+HASH_SHA256)`) — LuaBridge3'ün kendi Manual.md'sinde belgelenmiş bir kural.
+
+`LibRunner.exe`'ye aynı deseni izleyen bir `RunLuaBridge3Test` eklendi, Win64
+Debug+Release'de PASS. MSVC regresyonu (Debug/x64) temiz.
+
+## Scripting: LuaBridge 2.10 / Legacy (üçüncü motor)
+
+`LuaScriptEngineLuaBridgeLegacy.cpp` standalone probe'da (sadece kendi
+`luaBridge210\Source` include dizini açıkken) 0 hatayla derlendi — ama
+LibRunner'a doğrudan eklenince (LuaBridge 3.0'ın `luaBridge30\Distribution`
+dizini de AYNI global `IncludePath`'te) **165 "redefinition" hatası** çıktı.
+Kök neden: hem LuaBridge 3.0 hem 2.10 aynı `#include <LuaBridge/LuaBridge.h>`
+satırını kullanıyor; iki include dizini de aynı projenin global yolundaysa bu
+angle-bracket include **her iki dosya için de 3.0'ın kopyasına** çözülüyor
+(search-path sırasında önce o geliyor) — MSVC'nin per-`ClCompile`
+`AdditionalIncludeDirectories`'iyle her dosyaya kendi doğru include dizinini
+verdiği yerde, Borland'ın `.cbproj`'u böyle bir dosya-başına override
+desteklemiyor (`LuaSolBuilder`'daki `-g0` denemesinde de aynı kısıt
+gözlenmişti). Çözüm: `LuaScriptEngineLuaBridgeLegacy.cpp`'yi, `IncludePath`'inde
+SADECE `luaBridge210\Source` olan **yeni, ayrı bir `LuaBridgeLegacyBuilder.cbproj`**
+projesine taşımak — LuaBridge 3.0'ın dizini bu projenin görüş alanına hiç
+girmiyor.
+
+Bu ayrıştırma ikinci bir, farklı sorunu da ortaya çıkardı: Debug config'in
+`-debug-info-kind=standalone` bayrağıyla bu dosyayı derlemek **bcc64'ün
+kendisini çökertti** (`clang exited with code -1073741819`, STATUS_ACCESS_
+VIOLATION — gerçek bir derleyici segfault'u, tanılı bir hata değil).
+`LuaSolBuilder`'daki aynı "debug bilgisi + ağır şablon" deseni — çözüm de aynı:
+`LuaBridgeLegacyBuilder` hem Debug hem Release'de HER ZAMAN
+`BCC_OptimizeForSpeed` ile derler, debug bilgisi hiç üretmez.
+
+LuaBridge 2.10'un kendi API'si kasıtlı olarak sınırlı (bkz.
+`LuaScriptEngineLuaBridgeLegacy.h`'nin kendi yorum bloğu): `addConstructor`
+sadece TEK bir imza alıyor (sol2/LuaBridge3'ün overload listesi yok), enum
+tablo desteği hiç yok. Bu yüzden test scripti sadece varsayılan constructor'ı
+kullanıyor: `CryptoApi()` (LuaBridge3 gibi `ClassName(...)`, sol2'nin
+`.new()`'inden farklı).
+
+`LibRunner.exe`'ye `RunLuaBridgeLegacyTest` eklendi, Win64 Debug+Release'de
+PASS. Bu turda MSVC-paylaşılan hiçbir dosyaya dokunulmadı (sadece yeni
+Borland-only proje dosyaları + `LuaBridge.h`'nin zaten önceki turda regresyon
+kontrolünden geçen yaması) — ayrı bir MSVC regresyon turu atlandı.
+
+## Scripting: ChaiScript (dördüncü motor)
+
+`ChaiScriptEngine.cpp` iki ayrı sorun çıkardı, ikisi de bilinen desenlerin
+tekrarı:
+
+1. **Eksik NOMINMAX (Faz 7'deki `SshManager.cpp` ile aynı kök neden):**
+   `ChaiScriptEngine.h`'nin `<chaiscript/chaiscript.hpp>`'si `<Windows.h>`'yi
+   NOMINMAX tanımlamadan çekiyor — gerçek `max`/`min` makroları, Dinkumware64'ün
+   `<algorithm>`/`<limits>`'indeki parensiz `numeric_limits<T>::max()`
+   çağrılarıyla çakışıp aynı "too few arguments" hatasını veriyordu. Dosyanın
+   en başına (her şeyden önce) bir `#define NOMINMAX` eklenerek çözüldü.
+2. **Derleyici hatası değil, gerçek bir Clang backend sınırlaması:** ChaiScript'in
+   kendi thread-safety katmanı (`chaiscript_threading.hpp`) non-trivial
+   destructor'lı bir `thread_local std::unordered_map<...>` kullanıyor —
+   bcc64'ün kullandığı özel triple (`x86_64-pc-win32-elf`) için Clang bunu
+   derleyemiyor ("cannot compile this non-trivial TLS destruction yet").
+   Çözüm ChaiScript'in KENDİ resmi belgelenmiş kaçış yolu: `CHAISCRIPT_NO_THREADS`
+   define'ı (CryptoPP'nin `CRYPTOPP_DISABLE_ASM`'ıyla aynı desen) — bu SDK tek
+   threadli kullanıyor, davranışsal kayıp yok.
+
+`LuaSolBuilder`/`LuaBridgeLegacyBuilder`'daki aynı "ağır şablon → debug bilgili
+.o çok büyük" deseni burada da çıktı (debug bilgiyle ~42MB) — yeni
+`ChaiScriptBuilder.cbproj`, LibRunner'dan BİLEREK ayrı, her configte HER ZAMAN
+optimize derliyor.
+
+`ChaiScriptEngine.h`'yi `Main.cpp`'ye dahil etmek (sadece .h, .cpp'nin kendisi
+ayrı projede) kendi başına üçüncü, daha önce bilinen bir sorunu (`WinError.h`'nin
+`NO_ERROR` makrosu, `ChaiScriptEngine.cpp`'nin kendi yorum bloğunda zaten
+belgelenmiş) `Main.cpp`'ye de taşıdı — aynı `#undef NO_ERROR` çözümüyle giderildi.
+
+ChaiScript'in enum sabitleri sol2/LuaBridge3'ün tablolarının aksine BARE
+global'ler (`add_global_const(..., "PROVIDER_MICROSOFT")`), kendi C-benzeri
+sözdizimi (`var api = CryptoApi(PROVIDER_MICROSOFT, HASH_SHA256);`) kullanıyor.
+`LibRunner.exe`'ye `RunChaiScriptTest` eklendi, Win64 Debug+Release PASS
+(ilk gerçek denemede çalıştı). MSVC regresyonu (Debug/x64 tam derleme) temiz,
+`ChaiScriptEngine.cpp`'de yeni uyarı yok.
+
+## Scripting: Python / pybind11 (beşinci ve son motor — scripting TAMAMLANDI)
+
+`PythonScriptEngine.cpp`, pybind11'in CPython'u gömme (embedding) katmanı
+üzerinden bağlanıyor; `python312.dll`'in kendisi MSVC ile derlenmiş, hazır bir
+CPython dağıtımı (libgcrypt'teki aynı "kaynak değil, prebuilt DLL" durumu) —
+`python312.lib` (MSVC import kütüphanesi) Borland'ın `ilink64`'üyle uyumsuz,
+Faz 6'daki aynı çözüm: Borland'ın kendi `mkexp.exe` aracıyla
+`python312.dll`'den sıfırdan bir import kütüphanesi (`python312-bcc64.a`)
+üretildi.
+
+**İki gerçek vendored (pybind11) sorunu, ikisi de küçük, iyi anlaşılmış:**
+
+1. **`PYBIND11_BUILD_ABI` tespiti Dinkumware64'ü tanımıyor:** pybind11'in kendi
+   ABI-etiketleme mekanizması sadece `_MSC_VER`/`_LIBCPP_ABI_VERSION`/
+   `_GLIBCXX_USE_CXX11_ABI`'yi tanıyor, bcc64'ün Dinkumware64'ünü HİÇ
+   tanımıyor — `"Unknown platform or compiler: PLEASE REVISE THIS CODE."`
+   derleme hatası. Çözüm: `PYBIND11_BUILD_ABI` makrosunu proje seviyesinde
+   `"_bcc64"` olarak önceden tanımlamak (`.cbproj`'da XML entity
+   `&quot;`'larla) — bu SDK sadece gömülü kullanım yapıyor, ayrı derlenmiş
+   başka bir pybind11 modülüne karşı ABI uyumu gerekmiyor, değerin kendisi
+   önemsiz.
+2. **`pybind11::bytes` → `std::string` belirsiz dönüşüm** (`type_caster_base.h`,
+   gerçek bir pybind11 kaynak kodu tutarsızlığı, muhtemelen upstream'de de
+   latent): `bytes` sınıfı hem `operator std::string()` hem
+   `operator std::string_view()` sunuyor; Dinkumware64'ün `basic_string`
+   overload kümesi `std::string(bytesObj)` fonksiyonel-cast'ini bu ikisi
+   arasında belirsiz buluyor (MSVC/GCC'nin kendi STL'leri bunu farklı
+   sıralıyor, hiç çakışmıyor). Çözüm: çağrı yerinde `.operator std::string()`
+   ile istenen dönüşümü doğrudan adlandırmak, `std::string`'in kendi overload
+   çözümlemesini tamamen atlayarak.
+
+`LuaSolBuilder`/`LuaBridgeLegacyBuilder`/`ChaiScriptBuilder`'daki aynı "ağır
+şablon → debug bilgili .o çok büyük" deseni burada da çıktı (~34.5MB) — yeni
+`PythonScriptBuilder.cbproj`, LibRunner'dan BİLEREK ayrı, her configte HER
+ZAMAN optimize derliyor.
+
+Python modülü `cryptoapi_native` adıyla kaydediliyor ve motor kendi içinde
+`from cryptoapi_native import *` çalıştırıyor — enum sabitleri
+`.export_values()` ile bare global olarak görünüyor (ChaiScript'in bare
+globallerine benzer, sol2/LuaBridge3'ün tablolarından farklı). Test scripti
+gerçek Python sözdizimi kullanıyor: `api = CryptoApi(PROVIDER_MICROSOFT,
+HASH_SHA256)`. `python312.dll` + bağımlı DLL'leri + her `*.pyd` uzantı
+modülü + gömülü stdlib (`python312.zip`) çalışma zamanında `LibRunner.exe`'nin
+yanına kopyalanıyor (aynı DLL-arama-sırası deseni).
+
+`LibRunner.exe`'ye `RunPythonTest` eklendi — **ilk gerçek denemede çalıştı**
+(iki bilinen-desen fix'i önceden uygulandıktan sonra). Win64 Debug+Release
+PASS. MSVC regresyonu (Debug/x64 tam derleme) temiz, `type_caster_base.h`'de
+yeni uyarı yok.
+
+**Scripting'in 5 motorunun TAMAMI artık Borland/BCC64'te çalışıyor: sol2,
+LuaBridge 3.0, LuaBridge 2.10 (Legacy), ChaiScript, Python.** Botan hariç,
+kullanıcının "Hepsi" hedefi (diğer sağlayıcılar + Pgp/Ssh/Certificates +
+Scripting) artık tamamen bitti.
+
+### DLL-hosted scripting testi (tamamlandı)
+
+`LibRunner.exe`'ye `RunDllHostedScriptingTest` eklendi: `DllBuilder.dll`
+`LoadLibraryA`/`GetProcAddress` ile (DllRunner/`Main.cpp`'deki AYNI
+`CreateCryptoApi`/`DestroyCryptoApi` deseniyle) dinamik yükleniyor, dönen
+`ICryptoApi*` bir `CScriptCryptoApiDll` ile sarılıyor, sol2 motoruna
+`SetDllCryptoApi` ile global `cryptoApi` olarak enjekte ediliyor (sol2'nin
+`.new()` constructor sözdizimi DEĞİL — script zaten var olan bu global
+üzerinden `cryptoApi:ComputeHashString(...)` çağırıyor). `LibRunner.cbproj`'a
+`CopyDllBuilderDll` adında bir `AfterTargets="Build;Make"` hedefi eklendi
+(`DllBuilder.dll`'i `DllBuilder`'ın kendi build çıktısından `LibRunner`'ın
+`build\bin` klasörüne kopyalar — aynı libgcrypt/Python DLL kopyalama deseni).
+Win64 Debug+Release PASS. Hiçbir `src/`/vendored paylaşımlı dosya
+değişmedi (sadece `LibRunner/Main.cpp` + `LibRunner.cbproj`, ikisi de
+Borland-only), bu yüzden MSVC regresyon kontrolü gerekmedi.
+
+### `CryptoApiTester.cpp` taşındı (tamamlandı)
+
+MSVC'nin kendi 27.000+ satırlık yerleşik test paketi (`CryptoApiTester.cpp`
++ `CryptoApiTester.h` + `Interfaces/ICryptoApiTester.h/.cpp`) `LibBuilder`'a
+eklendi: `CRYPTOAPI_EXCLUDE_TESTER` define'i kaldırıldı, iki `.cpp` dosyası
+`LibBuilder.cbproj`'un `CppCompile` listesine eklendi — artık tam MSVC
+paritesi (`LibBuilder.vcxproj` bu dosyayı hiçbir zaman dışlamamıştı).
+
+**27.000+ satırda tek bir gerçek Borland uyumsuzluğu çıktı:**
+`RunSshLocalhostInteropTest`'in `_dupenv_s` kullanımı — MSVC'nin kendi
+`/sdl` derleyici ayarının çıplak `getenv`'i yasakladığı için seçilmiş
+güvenli-CRT fonksiyonu, Borland'ın CRT header'larında hiç tanımlı değil.
+`#if defined(__BORLANDC__)` ile korunan bir `std::getenv` fallback'i eklendi
+— `/sdl` kuralı MSVC'ye özgü, Borland'da bu kısıtlama yok, ve bu zaten
+opsiyonel bir test-only ortam değişkeni okuması (güvenlik sınırı değil).
+Sahiplik farkına da dikkat edildi: `getenv`'in döndürdüğü pointer CRT'nin
+kendi ortam bloğuna ait (free() edilmemeli), `_dupenv_s`'in MSVC tarafındaki
+kendi heap-ayrılmış kopyasının aksine — bu yüzden `free()` çağrıları da
+ayrıca `#if !defined(__BORLANDC__)` ile korundu.
+
+`LibRunner`'ın `Main.cpp`'sine `RunCryptoApiTesterSuiteTest` eklendi:
+`CCryptoApiTester::Run()`'ı çağırıyor (ortam/versiyon bilgisi basan,
+`CryptoApi.GetVersion()` içeren küçük bir fonksiyon) — MSVC'nin KENDİ
+`LibRunner/Main.cpp`'sindeki AYNI davranışla tam paritede: oradaki tek tek
+`cryptoApiTester.RunXxxTest()` çağrılarının HEPSİ zaten devre dışı bir
+`#if 0` envanter bloğunun içinde (hiç derlenmiyor, hiç çalışmıyor) — yani
+Borland'da da sadece `Run()`'ı çağırmak, MSVC'nin bugün gerçekte yaptığından
+daha az bir şey yapmıyor, tam olarak aynısını yapıyor.
+
+Win64 Debug+Release PASS. `CryptoApiTester.cpp` paylaşımlı/vendored bir
+`src/` dosyası olduğu için MSVC regresyon kontrolü (Debug/x64 tam derleme)
+çalıştırıldı — 0 hata, dokunulan dosyada yeni uyarı yok.
+
 ### Henüz yapılmadı
 
-LuaBridge 3.0, LuaBridge 2.10 (Legacy), ChaiScript, Python (pybind11+CPython)
-motorları Borland'a taşınmadı — bu oturumda sadece Lua+Sol2 (motorlardan
-biri, facade katmanının TAMAMI zaten hazır) hedeflendi. DLL-hosted scripting
-(DllRunner tarafı, `*Dll` facade'lerin gerçek kullanımı) de denenmedi —
-LibRunner zaten hepsini derliyor (link bağımlılığı için gerekli), ama hiçbiri
-bir DLL'e karşı gerçek bir Lua testinde egzersiz edilmedi.
+Yok — kullanıcının "Hepsi" hedefinin (Botan hariç) tüm bilinen parçaları
+artık Borland/BCC64'te derleniyor ve PASS ediyor.
