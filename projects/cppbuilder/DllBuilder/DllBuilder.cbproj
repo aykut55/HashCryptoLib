@@ -32,21 +32,30 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <SanitizedProjectName>DllBuilder</SanitizedProjectName>
         <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
-        <IncludePath>..\..\..\src\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
-        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BCC_IncludePath)</BCC_IncludePath>
+        <OpenSslSourceDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\openssl402</OpenSslSourceDir>
+        <ThirdPartyDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty</ThirdPartyDir>
+        <LibgcryptIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\include</LibgcryptIncludeDir>
+        <Libssh2IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\libssh21111\include</Libssh2IncludeDir>
+        <IncludePath>..\..\..\src\;..\..\..\src\Pgp\;..\..\..\src\Certificates\;..\..\..\src\Ssh\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Providers\OpenSslProvider\;..\..\..\src\Providers\CryptoPPProvider\;..\..\..\src\Providers\LibgcryptProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(OpenSslSourceDir)\include;$(ThirdPartyDir);$(LibgcryptIncludeDir);$(Libssh2IncludeDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
+        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(OpenSslSourceDir)\include;$(ThirdPartyDir);$(LibgcryptIncludeDir);$(Libssh2IncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
         <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
         <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
         <Multithreaded>true</Multithreaded>
         <DynamicRTL>false</DynamicRTL>
         <UsePackages>false</UsePackages>
         <NoVCL>true</NoVCL>
-        <BCC_UseClassicCompiler>true</BCC_UseClassicCompiler>
         <BCC_PCHCache>false</BCC_PCHCache>
         <_TCHARMapping>char</_TCHARMapping>
         <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
         <Manifest_File>(None)</Manifest_File>
-        <Defines>CRYPTOAPI_DLL_EXPORTS;CRYPTOAPI_EXCLUDE_CRYPTOPP;CRYPTOAPI_EXCLUDE_BOTAN;CRYPTOAPI_EXCLUDE_OPENSSL;CRYPTOAPI_EXCLUDE_LIBGCRYPT;CRYPTOAPI_EXCLUDE_PGP;CRYPTOAPI_EXCLUDE_SSH;CRYPTOAPI_EXCLUDE_CERTIFICATES;CRYPTOAPI_EXCLUDE_TESTER;DLL_BUILDER;$(Defines)</Defines>
-        <ILINK_LibraryPath>..\..\..\src\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(ILINK_LibraryPath)</ILINK_LibraryPath>
+        <!-- Faz B (DllBuilder-MSVC parite taramasi, 2026-12-08): 8 CRYPTOAPI_EXCLUDE_*'tan BOTAN
+             haric hepsi kaldirildi, MSVC'nin kendi DllBuilder.vcxproj'unda bunlarin HICBIRI yok.
+             CRYPTOPP_DISABLE_ASM: Faz A'da (AppBuilder) bulunan gercek bug'in AYNISI onlenmesi icin
+             (bkz. AppBuilder.cbproj'un kendi yorumu), CryptoPPBuilder.a ile ABI/template-layout
+             uyumu icin zorunlu. BCC_UseClassicCompiler kaldirildi, ekosistemdeki hicbir baska
+             projede yok (Faz 1 iskeletinden kalma). -->
+        <Defines>CRYPTOPP_DISABLE_ASM;CRYPTOAPI_DLL_EXPORTS;CRYPTOAPI_EXCLUDE_BOTAN;DLL_BUILDER;$(Defines)</Defines>
+        <ILINK_LibraryPath>..\..\..\src\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(MSBuildProjectDirectory)\..\OpenSslBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\CryptoPPBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\lib;$(MSBuildProjectDirectory)\..\Libssh2Builder\build\$(Platform)\$(Config)\bin;$(ILINK_LibraryPath)</ILINK_LibraryPath>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
@@ -69,6 +78,9 @@
         <Defines>NDEBUG;$(Defines)</Defines>
     </PropertyGroup>
     <ItemGroup>
+        <ProjectReference Include="..\CryptoPPBuilder\CryptoPPBuilder.cbproj"/>
+        <ProjectReference Include="..\OpenSslBuilder\OpenSslBuilder.cbproj"/>
+        <ProjectReference Include="..\Libssh2Builder\Libssh2Builder.cbproj"/>
         <CppCompile Include="Main.cpp">
             <BuildOrder>0</BuildOrder>
         </CppCompile>
@@ -78,8 +90,50 @@
         <CppCompile Include="..\..\..\src\CryptoApiFactory.cpp">
             <BuildOrder>2</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\CryptoApiTester.cpp">
+            <BuildOrder>38</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\Interfaces\ICryptoApi.cpp">
             <BuildOrder>3</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICryptoApiTester.cpp">
+            <BuildOrder>37</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\IPgpEngine.cpp">
+            <BuildOrder>25</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\IPgpEngineWrapper.cpp">
+            <BuildOrder>26</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICertificateManager.cpp">
+            <BuildOrder>27</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICmsService.cpp">
+            <BuildOrder>28</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ITimestampService.cpp">
+            <BuildOrder>29</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ISshManager.cpp">
+            <BuildOrder>30</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Pgp\PgpEngine.cpp">
+            <BuildOrder>31</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Pgp\PgpEngineWrapper.cpp">
+            <BuildOrder>32</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\CertificateManager.cpp">
+            <BuildOrder>33</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\CmsService.cpp">
+            <BuildOrder>34</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\TimestampService.cpp">
+            <BuildOrder>35</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Ssh\SshManager.cpp">
+            <BuildOrder>36</BuildOrder>
         </CppCompile>
         <CppCompile Include="..\..\..\src\Providers\AeadCipher.cpp">
             <BuildOrder>4</BuildOrder>
@@ -119,6 +173,24 @@
         </CppCompile>
         <CppCompile Include="..\..\..\src\Providers\SignatureEngine.cpp">
             <BuildOrder>16</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoPPProvider\CryptoPPProvider.cpp">
+            <BuildOrder>20</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoPPProvider\CryptoPPProviderFactory.cpp">
+            <BuildOrder>21</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProvider.cpp">
+            <BuildOrder>22</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProviderFactory.cpp">
+            <BuildOrder>23</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp">
+            <BuildOrder>18</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProviderFactory.cpp">
+            <BuildOrder>19</BuildOrder>
         </CppCompile>
         <CppCompile Include="..\..\..\src\Utils\SecureBuffer.cpp">
             <BuildOrder>17</BuildOrder>

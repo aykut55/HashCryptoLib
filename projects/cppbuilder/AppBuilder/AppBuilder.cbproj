@@ -32,22 +32,46 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <SanitizedProjectName>AppBuilder</SanitizedProjectName>
         <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
-        <IncludePath>..\..\..\src\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
-        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BCC_IncludePath)</BCC_IncludePath>
+        <OpenSslSourceDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\openssl402</OpenSslSourceDir>
+        <ThirdPartyDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty</ThirdPartyDir>
+        <LibgcryptIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\include</LibgcryptIncludeDir>
+        <Libssh2IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\libssh21111\include</Libssh2IncludeDir>
+        <LuaIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\lua547\src</LuaIncludeDir>
+        <Sol2IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\sol330</Sol2IncludeDir>
+        <LuaBridge30IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\luaBridge30\Distribution</LuaBridge30IncludeDir>
+        <ChaiScriptIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\chaiScript610\include</ChaiScriptIncludeDir>
+        <IncludePath>..\..\..\src\;..\..\..\src\Pgp\;..\..\..\src\Certificates\;..\..\..\src\Ssh\;..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Providers\OpenSslProvider\;..\..\..\src\Providers\CryptoPPProvider\;..\..\..\src\Providers\LibgcryptProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(OpenSslSourceDir)\include;$(ThirdPartyDir);$(LibgcryptIncludeDir);$(Libssh2IncludeDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(LuaBridge30IncludeDir);$(ChaiScriptIncludeDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
+        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(OpenSslSourceDir)\include;$(ThirdPartyDir);$(LibgcryptIncludeDir);$(Libssh2IncludeDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(LuaBridge30IncludeDir);$(ChaiScriptIncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
         <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
         <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
         <Multithreaded>true</Multithreaded>
         <DynamicRTL>false</DynamicRTL>
         <UsePackages>false</UsePackages>
         <NoVCL>true</NoVCL>
-        <BCC_UseClassicCompiler>true</BCC_UseClassicCompiler>
+        <!-- Faz A (2026-12-08): BCC_UseClassicCompiler=true kaldirildi, projenin orijinal Faz 1
+             iskeletinden kalma bir ayardi, ekosistemdeki HICBIR BASKA Borland projesinde (LibBuilder/
+             LibRunner/CryptoPPBuilder vb.) yok. (NOT: bu bayragin kaldirilmasi, asagidaki
+             CRYPTOPP_DISABLE_ASM eksikliginden kaynaklanan gercek sorunu COZMEDI, ikisi ayri,
+             bagimsiz temizlikti; CRYPTOPP_DISABLE_ASM'in kendi yorumuna bkz.) -->
         <BCC_PCHCache>false</BCC_PCHCache>
         <_TCHARMapping>char</_TCHARMapping>
         <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
         <Manifest_File>(None)</Manifest_File>
         <Icon_MainIcon>$(BDS)\bin\cbuilder_PROJECTICON.ico</Icon_MainIcon>
-        <Defines>CRYPTOAPI_EXCLUDE_CRYPTOPP;CRYPTOAPI_EXCLUDE_BOTAN;CRYPTOAPI_EXCLUDE_OPENSSL;CRYPTOAPI_EXCLUDE_LIBGCRYPT;APP_BUILDER;$(Defines)</Defines>
-        <ILINK_LibraryPath>..\..\..\src\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(ILINK_LibraryPath)</ILINK_LibraryPath>
+        <!-- Faz A (AppBuilder-MSVC parite taramasi, 2026-12-08): CRYPTOAPI_EXCLUDE_CRYPTOPP/OPENSSL/
+             LIBGCRYPT kaldirildi, MSVC'nin kendi AppBuilder.vcxproj'unda bu exclude'larin HICBIRI
+             yok (Botan disinda HER SEY derleniyor). CHAISCRIPT_NO_THREADS: LibRunner'daki ayni
+             gerekce (bkz. ChaiScriptBuilder). CRYPTOPP_DISABLE_ASM: LibBuilder.cbproj'un KENDI
+             define'i, buraya eklenmemis olmasi gercek bir ABI/template-layout uyumsuzluguna yol
+             aciyordu, PgpEngine.cpp (AppBuilder'in kendi derledigi, bu define'siz) ile
+             CryptoPPBuilder.a (bu define'li derlenmis, ProjectReference uzerinden linklenen) ayni
+             SecBlock/Integer sablonlarini FARKLI ayarlarla goruyordu, bu da native
+             CPgpEngine::GenerateKeyPair'in HER cagrida CryptoPP'nin SecBlock::deallocate() debug
+             assertion'iyla cokmesine yol aciyordu (secblock.h:316), SADECE AppBuilder'da (LibRunner'da
+             PgpEngine.cpp LibBuilder.a icinde, ayni define ile derleniyor, hic sorun yok). Eklenince
+             sorun cozuldu. -->
+        <Defines>CRYPTOPP_DISABLE_ASM;CRYPTOAPI_EXCLUDE_BOTAN;CHAISCRIPT_NO_THREADS;APP_BUILDER;$(Defines)</Defines>
+        <ILINK_LibraryPath>..\..\..\src\;..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;..\..\..\src\Providers\MicrosoftProvider\;..\..\..\src\Interfaces\;..\..\..\src\Providers\;..\..\..\src\Utils\;$(MSBuildProjectDirectory)\..\OpenSslBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\CryptoPPBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\lib;$(MSBuildProjectDirectory)\..\Libssh2Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\Lua547Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaSolBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaBridgeLegacyBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\ChaiScriptBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\PythonScriptBuilder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\libs;$(ILINK_LibraryPath)</ILINK_LibraryPath>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
@@ -71,14 +95,67 @@
         <Defines>NDEBUG;$(Defines)</Defines>
     </PropertyGroup>
     <ItemGroup>
+        <ProjectReference Include="..\CryptoPPBuilder\CryptoPPBuilder.cbproj"/>
+        <ProjectReference Include="..\OpenSslBuilder\OpenSslBuilder.cbproj"/>
+        <ProjectReference Include="..\Libssh2Builder\Libssh2Builder.cbproj"/>
+        <ProjectReference Include="..\Lua547Builder\Lua547Builder.cbproj"/>
+        <ProjectReference Include="..\LuaSolBuilder\LuaSolBuilder.cbproj"/>
+        <ProjectReference Include="..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj"/>
+        <ProjectReference Include="..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj"/>
+        <ProjectReference Include="..\PythonScriptBuilder\PythonScriptBuilder.cbproj"/>
         <CppCompile Include="Main.cpp">
             <BuildOrder>0</BuildOrder>
         </CppCompile>
         <CppCompile Include="..\..\..\src\CryptoApi.cpp">
             <BuildOrder>1</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\CryptoApiFactory.cpp">
+            <BuildOrder>24</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\CryptoApiTester.cpp">
+            <BuildOrder>38</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\Interfaces\ICryptoApi.cpp">
             <BuildOrder>2</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICryptoApiTester.cpp">
+            <BuildOrder>37</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\IPgpEngine.cpp">
+            <BuildOrder>25</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\IPgpEngineWrapper.cpp">
+            <BuildOrder>26</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICertificateManager.cpp">
+            <BuildOrder>27</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ICmsService.cpp">
+            <BuildOrder>28</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ITimestampService.cpp">
+            <BuildOrder>29</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Interfaces\ISshManager.cpp">
+            <BuildOrder>30</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Pgp\PgpEngine.cpp">
+            <BuildOrder>31</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Pgp\PgpEngineWrapper.cpp">
+            <BuildOrder>32</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\CertificateManager.cpp">
+            <BuildOrder>33</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\CmsService.cpp">
+            <BuildOrder>34</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Certificates\TimestampService.cpp">
+            <BuildOrder>35</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Ssh\SshManager.cpp">
+            <BuildOrder>36</BuildOrder>
         </CppCompile>
         <CppCompile Include="..\..\..\src\Providers\AeadCipher.cpp">
             <BuildOrder>3</BuildOrder>
@@ -119,11 +196,80 @@
         <CppCompile Include="..\..\..\src\Providers\SignatureEngine.cpp">
             <BuildOrder>15</BuildOrder>
         </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoPPProvider\CryptoPPProvider.cpp">
+            <BuildOrder>20</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\CryptoPPProvider\CryptoPPProviderFactory.cpp">
+            <BuildOrder>21</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProvider.cpp">
+            <BuildOrder>18</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\OpenSslProvider\OpenSslProviderFactory.cpp">
+            <BuildOrder>19</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProvider.cpp">
+            <BuildOrder>22</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Providers\LibgcryptProvider\LibgcryptProviderFactory.cpp">
+            <BuildOrder>23</BuildOrder>
+        </CppCompile>
         <CppCompile Include="..\..\..\src\Utils\SecureBuffer.cpp">
             <BuildOrder>16</BuildOrder>
         </CppCompile>
         <CppCompile Include="..\..\..\src\Utils\Utils.cpp">
             <BuildOrder>17</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\LuaScript\LuaScriptEngineLuaBridge.cpp">
+            <BuildOrder>39</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCertificateManager.cpp">
+            <BuildOrder>40</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCertificateManagerDll.cpp">
+            <BuildOrder>41</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCmsService.cpp">
+            <BuildOrder>42</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCmsServiceDll.cpp">
+            <BuildOrder>43</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCryptoApi.cpp">
+            <BuildOrder>44</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCryptoApiDll.cpp">
+            <BuildOrder>45</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptException.cpp">
+            <BuildOrder>46</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptPgpEngine.cpp">
+            <BuildOrder>47</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptPgpEngineDll.cpp">
+            <BuildOrder>48</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptPgpEngineWrapper.cpp">
+            <BuildOrder>49</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptPgpEngineWrapperDll.cpp">
+            <BuildOrder>50</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptSshManager.cpp">
+            <BuildOrder>51</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptSshManagerDll.cpp">
+            <BuildOrder>52</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptTimestampService.cpp">
+            <BuildOrder>53</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptTimestampServiceDll.cpp">
+            <BuildOrder>54</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptEngineTester.cpp">
+            <BuildOrder>55</BuildOrder>
         </CppCompile>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
@@ -162,4 +308,19 @@
     </ProjectExtensions>
     <Import Project="$(BDS)\Bin\CodeGear.Cpp.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Cpp.Targets')"/>
     <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
+    <Target Name="BuildLuaLibraries" BeforeTargets="_PerformBCCILink" Condition="'$(Platform)'=='Win64' and '$(DesignTimeBuild)'!='true'">
+        <MSBuild Projects="..\Lua547Builder\Lua547Builder.cbproj;..\LuaSolBuilder\LuaSolBuilder.cbproj" Targets="Make" Properties="Config=$(Config);Platform=$(Platform)"/>
+    </Target>
+    <Target Name="CopyLibgcryptDlls" AfterTargets="Build;Make">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgpg-error-0.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64' and Exists('$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll')"/>
+    </Target>
+    <!-- python312.dll + its own dependent DLLs (libcrypto-3/libffi-8/libssl-3) + every *.pyd
+         extension module + the embedded stdlib zip - CPython looks for all of these next to the
+         executable at runtime (same desen as LibRunner.cbproj'un kendi CopyPythonRuntime hedefi). -->
+    <ItemGroup>
+        <PythonRuntimeFiles Include="$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.pyd;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\python312.zip" Condition="'$(Platform)'=='Win64'"/>
+    </ItemGroup>
+    <Target Name="CopyPythonRuntime" AfterTargets="Build;Make">
+        <Copy SourceFiles="@(PythonRuntimeFiles)" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64'"/>
+    </Target>
 </Project>

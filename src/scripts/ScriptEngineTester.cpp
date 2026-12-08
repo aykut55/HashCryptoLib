@@ -3,7 +3,17 @@
 #include "LuaScript/LuaScriptEngineSol.h"
 #include "LuaScript/LuaScriptEngineLuaBridge.h"
 #include "LuaScript/LuaScriptEngineLuaBridgeLegacy.h"
+// ChaiScriptEngine.h pulls in <chaiscript/chaiscript.hpp>, which transitively includes
+// <Windows.h> without NOMINMAX -- same root cause as Ssh/SshManager.cpp's and
+// ChaiScriptEngine.cpp's own fix. Must be defined before this is the first thing in this TU to
+// touch Windows.h.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "ChaiScript/ChaiScriptEngine.h"
+#ifdef NO_ERROR
+#undef NO_ERROR
+#endif
 #include "PythonScript/PythonScriptEngine.h"
 #include "ScriptSshManager.h"
 
@@ -2279,12 +2289,22 @@ int CScriptEngineTester::RunLuaScriptSshManagerTest(void)
 
         char* envUserRaw = nullptr;
         char* envPasswordRaw = nullptr;
+        // _dupenv_s is MSVC-only secure CRT, absent from Borland's headers -- same fix as
+        // CryptoApiTester.cpp's own RunSshLocalhostInteropTest (see that call site's comment for
+        // the full reasoning, including why free() must be guarded too).
+#if defined(__BORLANDC__)
+        envUserRaw = std::getenv("CRYPTOAPI_SSH_TEST_USER");
+        envPasswordRaw = std::getenv("CRYPTOAPI_SSH_TEST_PASSWORD");
+#else
         _dupenv_s(&envUserRaw, nullptr, "CRYPTOAPI_SSH_TEST_USER");
         _dupenv_s(&envPasswordRaw, nullptr, "CRYPTOAPI_SSH_TEST_PASSWORD");
+#endif
         const std::string envUser = (envUserRaw != nullptr) ? envUserRaw : std::string();
         const std::string envPassword = (envPasswordRaw != nullptr) ? envPasswordRaw : std::string();
+#if !defined(__BORLANDC__)
         free(envUserRaw);
         free(envPasswordRaw);
+#endif
         if (envUser.empty() || envPassword.empty())
         {
             std::cout << "RunLuaScriptSshManagerTest: SKIPPED (NOT a pass -- real SSH interop not exercised) local sshd found on 127.0.0.1:22 "
@@ -2401,12 +2421,22 @@ int CScriptEngineTester::RunLuaBridgeScriptSshManagerTest(void)
 
         char* envUserRaw = nullptr;
         char* envPasswordRaw = nullptr;
+        // _dupenv_s is MSVC-only secure CRT, absent from Borland's headers -- same fix as
+        // CryptoApiTester.cpp's own RunSshLocalhostInteropTest (see that call site's comment for
+        // the full reasoning, including why free() must be guarded too).
+#if defined(__BORLANDC__)
+        envUserRaw = std::getenv("CRYPTOAPI_SSH_TEST_USER");
+        envPasswordRaw = std::getenv("CRYPTOAPI_SSH_TEST_PASSWORD");
+#else
         _dupenv_s(&envUserRaw, nullptr, "CRYPTOAPI_SSH_TEST_USER");
         _dupenv_s(&envPasswordRaw, nullptr, "CRYPTOAPI_SSH_TEST_PASSWORD");
+#endif
         const std::string envUser = (envUserRaw != nullptr) ? envUserRaw : std::string();
         const std::string envPassword = (envPasswordRaw != nullptr) ? envPasswordRaw : std::string();
+#if !defined(__BORLANDC__)
         free(envUserRaw);
         free(envPasswordRaw);
+#endif
         if (envUser.empty() || envPassword.empty())
         {
             std::cout << "RunLuaBridgeScriptSshManagerTest: SKIPPED (NOT a pass -- real SSH interop not exercised) local sshd found on 127.0.0.1:22 "
@@ -2523,12 +2553,22 @@ int CScriptEngineTester::RunLuaBridgeLegacyScriptSshManagerTest(void)
 
         char* envUserRaw = nullptr;
         char* envPasswordRaw = nullptr;
+        // _dupenv_s is MSVC-only secure CRT, absent from Borland's headers -- same fix as
+        // CryptoApiTester.cpp's own RunSshLocalhostInteropTest (see that call site's comment for
+        // the full reasoning, including why free() must be guarded too).
+#if defined(__BORLANDC__)
+        envUserRaw = std::getenv("CRYPTOAPI_SSH_TEST_USER");
+        envPasswordRaw = std::getenv("CRYPTOAPI_SSH_TEST_PASSWORD");
+#else
         _dupenv_s(&envUserRaw, nullptr, "CRYPTOAPI_SSH_TEST_USER");
         _dupenv_s(&envPasswordRaw, nullptr, "CRYPTOAPI_SSH_TEST_PASSWORD");
+#endif
         const std::string envUser = (envUserRaw != nullptr) ? envUserRaw : std::string();
         const std::string envPassword = (envPasswordRaw != nullptr) ? envPasswordRaw : std::string();
+#if !defined(__BORLANDC__)
         free(envUserRaw);
         free(envPasswordRaw);
+#endif
         if (envUser.empty() || envPassword.empty())
         {
             std::cout << "RunLuaBridgeLegacyScriptSshManagerTest: SKIPPED (NOT a pass -- real SSH interop not exercised) local sshd found on 127.0.0.1:22 "
@@ -2581,8 +2621,17 @@ int CScriptEngineTester::RunChaiScriptCertificateTest(void)
     {
         CChaiScriptEngine chaiEngine;
         const char* script =
+            // "1u"/"0u" -- NOT "1"/"0" -- for CreateSelfSignedCertificate's keyUsageFlags/
+            // extendedKeyUsageFlags (both `const unsigned int&`): a plain int literal there
+            // triggers a genuine ChaiScript/bcc64 bug (confirmed via bisection, see this file's
+            // own git history for the diagnostic trail) -- ChaiScript's own int->unsigned
+            // Boxed_Number conversion throws a non-std::exception object that even RunString's
+            // own catch(const std::exception&) cannot catch, surfacing here as "unknown
+            // exception". An explicit unsigned literal sidesteps the conversion entirely and
+            // works correctly on both platforms (standard ChaiScript syntax, no behavior change
+            // on MSVC either).
             "var cert = CertificateManager();\n"
-            "var certDer = cert.CreateSelfSignedCertificate(\"scripttest-chai.example.com\", \"\", 0, 30, 1, 0, 0);\n"
+            "var certDer = cert.CreateSelfSignedCertificate(\"scripttest-chai.example.com\", \"\", 0, 30, 1u, 0u, 0);\n"
             "var info = cert.GetCertificateInfoText(certDer);\n"
             "var certOk = (certDer.size() > 0) && (info.size() > 0);\n"
             "var cms = CmsService();\n"
@@ -2642,12 +2691,22 @@ int CScriptEngineTester::RunChaiScriptSshManagerTest(void)
 
         char* envUserRaw = nullptr;
         char* envPasswordRaw = nullptr;
+        // _dupenv_s is MSVC-only secure CRT, absent from Borland's headers -- same fix as
+        // CryptoApiTester.cpp's own RunSshLocalhostInteropTest (see that call site's comment for
+        // the full reasoning, including why free() must be guarded too).
+#if defined(__BORLANDC__)
+        envUserRaw = std::getenv("CRYPTOAPI_SSH_TEST_USER");
+        envPasswordRaw = std::getenv("CRYPTOAPI_SSH_TEST_PASSWORD");
+#else
         _dupenv_s(&envUserRaw, nullptr, "CRYPTOAPI_SSH_TEST_USER");
         _dupenv_s(&envPasswordRaw, nullptr, "CRYPTOAPI_SSH_TEST_PASSWORD");
+#endif
         const std::string envUser = (envUserRaw != nullptr) ? envUserRaw : std::string();
         const std::string envPassword = (envPasswordRaw != nullptr) ? envPasswordRaw : std::string();
+#if !defined(__BORLANDC__)
         free(envUserRaw);
         free(envPasswordRaw);
+#endif
         if (envUser.empty() || envPassword.empty())
         {
             std::cout << "RunChaiScriptSshManagerTest: SKIPPED (NOT a pass -- real SSH interop not exercised) local sshd found on 127.0.0.1:22 "
@@ -2760,12 +2819,22 @@ int CScriptEngineTester::RunPythonScriptSshManagerTest(void)
 
         char* envUserRaw = nullptr;
         char* envPasswordRaw = nullptr;
+        // _dupenv_s is MSVC-only secure CRT, absent from Borland's headers -- same fix as
+        // CryptoApiTester.cpp's own RunSshLocalhostInteropTest (see that call site's comment for
+        // the full reasoning, including why free() must be guarded too).
+#if defined(__BORLANDC__)
+        envUserRaw = std::getenv("CRYPTOAPI_SSH_TEST_USER");
+        envPasswordRaw = std::getenv("CRYPTOAPI_SSH_TEST_PASSWORD");
+#else
         _dupenv_s(&envUserRaw, nullptr, "CRYPTOAPI_SSH_TEST_USER");
         _dupenv_s(&envPasswordRaw, nullptr, "CRYPTOAPI_SSH_TEST_PASSWORD");
+#endif
         const std::string envUser = (envUserRaw != nullptr) ? envUserRaw : std::string();
         const std::string envPassword = (envPasswordRaw != nullptr) ? envPasswordRaw : std::string();
+#if !defined(__BORLANDC__)
         free(envUserRaw);
         free(envPasswordRaw);
+#endif
         if (envUser.empty() || envPassword.empty())
         {
             std::cout << "RunPythonScriptSshManagerTest: SKIPPED (NOT a pass -- real SSH interop not exercised) local sshd found on 127.0.0.1:22 "

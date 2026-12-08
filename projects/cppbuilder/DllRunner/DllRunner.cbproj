@@ -32,21 +32,36 @@
     <PropertyGroup Condition="'$(Base)'!=''">
         <SanitizedProjectName>DllRunner</SanitizedProjectName>
         <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
-        <IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
-        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(BCC_IncludePath)</BCC_IncludePath>
+        <LuaIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\lua547\src</LuaIncludeDir>
+        <Sol2IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\sol330</Sol2IncludeDir>
+        <LuaBridge30IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\luaBridge30\Distribution</LuaBridge30IncludeDir>
+        <ChaiScriptIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\chaiScript610\include</ChaiScriptIncludeDir>
+        <IncludePath>..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(LuaBridge30IncludeDir);$(ChaiScriptIncludeDir);$(BDSINCLUDE)\windows\sdk;$(BDSINCLUDE)\windows\crtl;$(BDSINCLUDE)\windows\rtl;$(IncludePath)</IncludePath>
+        <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(LuaIncludeDir);$(Sol2IncludeDir);$(LuaBridge30IncludeDir);$(ChaiScriptIncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
         <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
         <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
         <Multithreaded>true</Multithreaded>
         <DynamicRTL>false</DynamicRTL>
         <UsePackages>false</UsePackages>
         <NoVCL>true</NoVCL>
-        <BCC_UseClassicCompiler>true</BCC_UseClassicCompiler>
         <BCC_PCHCache>false</BCC_PCHCache>
         <_TCHARMapping>char</_TCHARMapping>
         <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
         <Manifest_File>(None)</Manifest_File>
         <Icon_MainIcon>$(BDS)\bin\cbuilder_PROJECTICON.ico</Icon_MainIcon>
-        <Defines>DLL_RUNNER;$(Defines)</Defines>
+        <!-- Faz B (2026-12-08): BCC_UseClassicCompiler kaldirildi (Faz 1 iskeletinden kalma,
+             ekosistemde baska hic kullanilmiyor). CHAISCRIPT_NO_THREADS: LibRunner'daki ayni
+             gerekce. -->
+        <Defines>CHAISCRIPT_NO_THREADS;DLL_RUNNER;$(Defines)</Defines>
+        <!-- Faz B: LuaSolBuilder/LuaBridgeLegacyBuilder/ChaiScriptBuilder/PythonScriptBuilder'in
+             "...Dll" varyantlari kullaniliyor (LibRunner/AppBuilder'in paylastigi orijinal
+             projeler DEGIL), bu 5 motorun .cpp'lerinin hepsi "#ifndef DLL_RUNNER" ile korunan
+             LOKAL (Dll-olmayan) usertype kayitlari iceriyor (bkz. LuaScriptEngineSol.cpp'nin
+             kendi yorumu); DllRunner bu lokal facade .cpp'lerini (ScriptCryptoApi.cpp vb.) HIC
+             derlemiyor, bu yuzden paylasimli (DLL_RUNNER'siz derlenmis) .a'lari linklemek
+             CScriptCryptoApi gibi lokal siniflara cozulemeyen referanslar birakip link hatasi
+             veriyordu, DLL_RUNNER define'li AYRI "Dll" projeleri bu kaydi tamamen atliyor. -->
+        <ILINK_LibraryPath>..\..\..\src\Scripts\;..\..\..\src\Scripts\LuaScript\;$(MSBuildProjectDirectory)\..\Lua547Builder\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaSolBuilderDll\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\LuaBridgeLegacyBuilderDll\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\ChaiScriptBuilderDll\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\PythonScriptBuilderDll\build\$(Platform)\$(Config)\bin;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\libs;$(ILINK_LibraryPath)</ILINK_LibraryPath>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
@@ -71,8 +86,46 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\DllBuilder\DllBuilder.cbproj"/>
+        <ProjectReference Include="..\Lua547Builder\Lua547Builder.cbproj"/>
+        <ProjectReference Include="..\LuaSolBuilderDll\LuaSolBuilderDll.cbproj"/>
+        <ProjectReference Include="..\LuaBridgeLegacyBuilderDll\LuaBridgeLegacyBuilderDll.cbproj"/>
+        <ProjectReference Include="..\ChaiScriptBuilderDll\ChaiScriptBuilderDll.cbproj"/>
+        <ProjectReference Include="..\PythonScriptBuilderDll\PythonScriptBuilderDll.cbproj"/>
         <CppCompile Include="Main.cpp">
             <BuildOrder>0</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\DllLoader\CryptoApiDllLoader.cpp">
+            <BuildOrder>1</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Utils\Utils.cpp">
+            <BuildOrder>2</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptException.cpp">
+            <BuildOrder>3</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCryptoApiDll.cpp">
+            <BuildOrder>4</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptPgpEngineDll.cpp">
+            <BuildOrder>5</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptPgpEngineWrapperDll.cpp">
+            <BuildOrder>6</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCertificateManagerDll.cpp">
+            <BuildOrder>7</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptCmsServiceDll.cpp">
+            <BuildOrder>8</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptTimestampServiceDll.cpp">
+            <BuildOrder>9</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\ScriptSshManagerDll.cpp">
+            <BuildOrder>10</BuildOrder>
+        </CppCompile>
+        <CppCompile Include="..\..\..\src\Scripts\LuaScript\LuaScriptEngineLuaBridge.cpp">
+            <BuildOrder>11</BuildOrder>
         </CppCompile>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
@@ -114,5 +167,18 @@
     <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
     <Target Name="CopyCryptoApiDll" AfterTargets="Build">
         <Copy SourceFiles="$(MSBuildProjectDirectory)\..\DllBuilder\build\$(Platform)\$(Config)\bin\DllBuilder.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="Exists('$(MSBuildProjectDirectory)\..\DllBuilder\build\$(Platform)\$(Config)\bin\DllBuilder.dll')"/>
+    </Target>
+    <!-- Faz B ek: DllBuilder.dll'in kendi bagimliliklari (libgcrypt-20.dll/libgpg-error-0.dll),
+         Windows'un DLL arama sirasi (LoadLibrary ile acilan DllBuilder.dll'in KENDI bagimliliklari
+         icin) once yukleyen EXE'nin (DllRunner.exe) klasorune bakar, DllBuilder.dll'in kendi
+         klasorune degil, bu yuzden LibRunner.cbproj'daki AYNI Copy desenleri burada da gerekli. -->
+    <Target Name="CopyLibgcryptDlls" AfterTargets="Build;Make">
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgpg-error-0.dll" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64' and Exists('$(MSBuildProjectDirectory)\..\..\..\3rdParty\libgcryptbundle11241\bin\libgcrypt-20.dll')"/>
+    </Target>
+    <ItemGroup>
+        <PythonRuntimeFiles Include="$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.dll;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\*.pyd;$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\bin\python312.zip" Condition="'$(Platform)'=='Win64'"/>
+    </ItemGroup>
+    <Target Name="CopyPythonRuntime" AfterTargets="Build;Make">
+        <Copy SourceFiles="@(PythonRuntimeFiles)" DestinationFolder="$(MSBuildProjectDirectory)\build\$(Platform)\$(Config)\bin" Condition="'$(Platform)'=='Win64'"/>
     </Target>
 </Project>

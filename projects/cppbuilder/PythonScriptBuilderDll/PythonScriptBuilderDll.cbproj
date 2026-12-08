@@ -1,0 +1,93 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{716D36BB-FA22-4F5A-9A70-03F912CF1018}</ProjectGuid>
+    <ProjectVersion>18.0</ProjectVersion>
+    <ProjectType>CppStaticLibrary</ProjectType>
+    <FrameworkType>None</FrameworkType>
+    <AppType>StaticLibrary</AppType>
+    <Base>True</Base>
+    <Config Condition="'$(Config)'==''">Debug</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <ProjectName Condition="'$(ProjectName)'==''">PythonScriptBuilderDll</ProjectName>
+    <TargetedPlatforms>3</TargetedPlatforms>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
+    <Base>true</Base>
+  </PropertyGroup>
+  <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Base)'=='true') or '$(Base_Win32)'!=''">
+    <Base_Win32>true</Base_Win32>
+    <CfgParent>Base</CfgParent>
+  </PropertyGroup>
+  <PropertyGroup Condition="('$(Platform)'=='Win64' and '$(Base)'=='true') or '$(Base_Win64)'!=''">
+    <Base_Win64>true</Base_Win64>
+    <CfgParent>Base</CfgParent>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_1)'!=''">
+    <Cfg_1>true</Cfg_1>
+    <CfgParent>Base</CfgParent>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_2)'!=''">
+    <Cfg_2>true</Cfg_2>
+    <CfgParent>Base</CfgParent>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Base)'!=''">
+    <SanitizedProjectName>PythonScriptBuilderDll</SanitizedProjectName>
+    <CryptoApiSourceDir>$(MSBuildProjectDirectory)\..\..\..\src</CryptoApiSourceDir>
+    <Pybind11IncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\pybind11310\include</Pybind11IncludeDir>
+    <PythonIncludeDir>$(MSBuildProjectDirectory)\..\..\..\3rdParty\scripts\python312\Include</PythonIncludeDir>
+    <IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(CryptoApiSourceDir)\Scripts;$(Pybind11IncludeDir);$(PythonIncludeDir);$(IncludePath)</IncludePath>
+    <BCC_IncludePath>$(CryptoApiSourceDir)\include;$(CryptoApiSourceDir);$(CryptoApiSourceDir)\Scripts;$(Pybind11IncludeDir);$(PythonIncludeDir);$(BCC_IncludePath)</BCC_IncludePath>
+    <IntermediateOutputDir>.\build\$(Platform)\$(Config)\obj</IntermediateOutputDir>
+    <FinalOutputDir>.\build\$(Platform)\$(Config)\bin</FinalOutputDir>
+    <Multithreaded>true</Multithreaded>
+    <DynamicRTL>false</DynamicRTL>
+    <UsePackages>false</UsePackages>
+    <NoVCL>true</NoVCL>
+    <BCC_PCHCache>false</BCC_PCHCache>
+    <_TCHARMapping>char</_TCHARMapping>
+    <VerInfo_IncludeVerInfo>false</VerInfo_IncludeVerInfo>
+    <Manifest_File>(None)</Manifest_File>
+    <!-- Faz 8 (Scripting): PythonScriptEngine.cpp LibRunner'dan AYRI, kendi projesinde - ayni
+         sol2/LuaBridge2.10/ChaiScript deseni (agir sablon kaydi -> debug bilgili .o ~34.5MB,
+         tlib64'un kendi boyut sinirini asiyor). PYBIND11_BUILD_ABI: pybind11'in kendi ABI-etiketi
+         tespiti sadece _MSC_VER/_LIBCPP_ABI_VERSION/_GLIBCXX_USE_CXX11_ABI'yi taniyor,
+         Dinkumware64'u (bcc64) HIC taniyor - "Unknown platform or compiler" derleme hatasi
+         veriyordu. Bu SDK sadece gomulu (embedded) kullanim yapiyor, ayri derlenmis baska bir
+         pybind11 modulune karsi ABI uyumu gerekmiyor, deger onemsiz - sadece derlenmesi yeterli. -->
+    <Defines>PYBIND11_BUILD_ABI=&quot;_bcc64&quot;;DLL_RUNNER;LIB_RUNNER;$(Defines)</Defines>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Cfg_1)'!=''">
+    <!-- BCC_OptimizeForSpeed=true KASITLI olarak Debug'da da (LuaSolBuilder/LuaBridgeLegacyBuilder/
+         ChaiScriptBuilder ile ayni desen): debug bilgili haliyle bu .o boyutu tlib64'un sinirini
+         asiyor. -->
+    <BCC_OptimizeForSpeed>true</BCC_OptimizeForSpeed>
+    <Defines>_DEBUG;BUILD_DEBUG;$(Defines)</Defines>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Cfg_2)'!=''">
+    <BCC_DisableOptimizations>false</BCC_DisableOptimizations>
+    <BCC_OptimizeForSpeed>true</BCC_OptimizeForSpeed>
+    <Defines>NDEBUG;BUILD_RELEASE;$(Defines)</Defines>
+  </PropertyGroup>
+  <ItemGroup>
+    <CppCompile Include="Main.cpp"><BuildOrder>0</BuildOrder></CppCompile>
+    <CppCompile Include="..\..\..\src\Scripts\PythonScript\PythonScriptEngine.cpp"><BuildOrder>1</BuildOrder></CppCompile>
+    <BuildConfiguration Include="Base"><Key>Base</Key></BuildConfiguration>
+    <BuildConfiguration Include="Debug"><Key>Cfg_1</Key><CfgParent>Base</CfgParent></BuildConfiguration>
+    <BuildConfiguration Include="Release"><Key>Cfg_2</Key><CfgParent>Base</CfgParent></BuildConfiguration>
+  </ItemGroup>
+  <ProjectExtensions>
+    <Borland.Personality>CPlusPlusBuilder.Personality.12</Borland.Personality>
+    <Borland.ProjectType>CppStaticLibrary</Borland.ProjectType>
+    <BorlandProject>
+      <CPlusPlusBuilder.Personality>
+        <Source><Source Name="MainSource">Main.cpp</Source></Source>
+      </CPlusPlusBuilder.Personality>
+      <Platforms>
+        <Platform value="Win32">True</Platform>
+        <Platform value="Win64">True</Platform>
+      </Platforms>
+    </BorlandProject>
+    <ProjectFileVersion>12</ProjectFileVersion>
+  </ProjectExtensions>
+  <Import Project="$(BDS)\Bin\CodeGear.Cpp.Targets"/>
+</Project>
