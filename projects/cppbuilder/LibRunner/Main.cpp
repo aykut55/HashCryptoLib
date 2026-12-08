@@ -643,19 +643,20 @@ static bool RunDllHostedScriptingTest(void)
 
 static bool RunCryptoApiTesterSuiteTest(void)
 {
-    // CryptoApiTester.cpp (27000+ lines, MSVC's own big built-in test suite) now compiles into
-    // LibBuilder on Borland too -- CRYPTOAPI_EXCLUDE_TESTER removed, parity with MSVC's
-    // LibBuilder.vcxproj which has never excluded it. Only one real Borland fix was needed in the
-    // whole file: _dupenv_s (MSVC-only secure CRT, absent from Borland's headers) guarded with a
-    // std::getenv fallback, see that call site's own comment.
-    //
-    // CCryptoApiTester::Run() itself -- NOT the individual RunXxxTest() methods below it -- is the
-    // only one actually invoked here, matching MSVC's OWN LibRunner/Main.cpp precedent exactly:
-    // every individual cryptoApiTester.RunXxxTest() call there lives inside a disabled "#if 0"
-    // inventory block (never compiled, let alone executed) and Run() itself is just an environment/
-    // version printout (project/arch/build defines + CryptoApi::GetVersion()), not a full-suite
-    // driver. Calling only Run() here is genuine behavioral parity with what MSVC's LibRunner.exe
-    // actually does today, not a reduced substitute for it.
+// CryptoApiTester.cpp (27000+ lines, MSVC's own big built-in test suite) compiles into
+// LibBuilder on Borland too -- CRYPTOAPI_EXCLUDE_TESTER removed, parity with MSVC's
+// LibBuilder.vcxproj which has never excluded it. Only one real Borland fix was needed in the
+// whole file: _dupenv_s (MSVC-only secure CRT, absent from Borland's headers) guarded with a
+// std::getenv fallback, see that call site's own comment.
+//
+// Below (the cryptoApiTester block) is MSVC's OWN LibRunner/Main.cpp runAllTests() inventory,
+// taken BIREBIR (including its #if 0/#if 1 state) -- kullanici bu dosyada MSVC tarafinda yaptigi
+// AYNI seyi yapiyor: yeni bir ozellik denerken digerlerini gecici olarak "#if 0" ile kapatip
+// kapsamli testi (#if 1 yapip) acip kosturuyor. Daha once burada SADECE Run() cagriliyordu --
+// kullanicinin kendi MSVC is akisini Borland'da da aynen kullanabilmesi icin bu envanter
+// BIREBIR eklendi. Tek istisna: bu envanterin kendi sonucu asagidaki donus degerine KATILMIYOR
+// (MSVC'nin kendisi de bu bloktaki hic bir cagrinin return value'sunu kontrol etmiyor -- PASS/
+// FAIL durumu konsol ciktisindan okunuyor, ayni MSVC'deki gibi).
     CryptoApiNS::CCryptoApiTester cryptoApiTester;
     const int result = cryptoApiTester.Run();
     if (result != CryptoApiNS::NO_ERROR)
@@ -665,6 +666,500 @@ static bool RunCryptoApiTesterSuiteTest(void)
     }
 
     printf("CRYPTOAPITESTER OK: CCryptoApiTester::Run() executed (environment/version printout above)\n");
+
+    try
+    {
+
+        cryptoApiTester.Run();
+
+#if 0
+        cryptoApiTester.RunEncryptDecryptFileTest();
+
+        cryptoApiTester.RunEncryptDecryptStringTest();
+
+        cryptoApiTester.RunEncryptDecryptBufferTest();
+
+        cryptoApiTester.RunEncryptDecryptBytesTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderEncryptDecryptFileTest();
+
+        cryptoApiTester.RunMicrosoftProviderEncryptDecryptStringTest();
+
+        cryptoApiTester.RunMicrosoftProviderEncryptDecryptBufferTest();
+
+        cryptoApiTester.RunMicrosoftProviderEncryptDecryptBytesTest();
+
+        cryptoApiTester.RunCryptoPPProviderEncryptDecryptFileTest();
+
+        cryptoApiTester.RunCryptoPPProviderEncryptDecryptStringTest();
+
+        cryptoApiTester.RunCryptoPPProviderEncryptDecryptBufferTest();
+
+        cryptoApiTester.RunCryptoPPProviderEncryptDecryptBytesTest();
+
+        cryptoApiTester.RunBotanProviderEncryptDecryptFileTest();
+
+        cryptoApiTester.RunBotanProviderEncryptDecryptStringTest();
+
+        cryptoApiTester.RunBotanProviderEncryptDecryptBufferTest();
+
+        cryptoApiTester.RunBotanProviderEncryptDecryptBytesTest();
+
+        cryptoApiTester.RunOpenSslProviderEncryptDecryptFileTest();
+
+        cryptoApiTester.RunOpenSslProviderEncryptDecryptStringTest();
+
+        cryptoApiTester.RunOpenSslProviderEncryptDecryptBufferTest();
+
+        cryptoApiTester.RunOpenSslProviderEncryptDecryptBytesTest();
+
+        cryptoApiTester.RunLibgcryptProviderEncryptDecryptFileTest();
+
+        cryptoApiTester.RunLibgcryptProviderEncryptDecryptStringTest();
+
+        cryptoApiTester.RunLibgcryptProviderEncryptDecryptBufferTest();
+
+        cryptoApiTester.RunLibgcryptProviderEncryptDecryptBytesTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderAsymmetricTest();
+
+        cryptoApiTester.RunCryptoPPProviderAsymmetricTest();
+
+        cryptoApiTester.RunBotanProviderAsymmetricTest();
+
+        cryptoApiTester.RunOpenSslProviderAsymmetricTest();
+
+        cryptoApiTester.RunLibgcryptProviderAsymmetricTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderLegacyTest();
+
+        cryptoApiTester.RunCryptoPPProviderLegacyTest();
+
+        cryptoApiTester.RunBotanProviderLegacyTest();
+
+        cryptoApiTester.RunOpenSslProviderLegacyTest();
+
+        cryptoApiTester.RunLibgcryptProviderLegacyTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunLegacyAlgorithmsTest();  // Uzun surdu
+#endif
+
+#if 0
+        cryptoApiTester.RunEncryptStringMultilingualTest();
+
+        cryptoApiTester.RunPrimitiveDataTest();
+
+        cryptoApiTester.RunPrimitiveArrayDataTest();
+
+        cryptoApiTester.RunVectorDataTest();
+
+        cryptoApiTester.RunVectorWideStringDataTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunProviderFactoryTest();
+
+        cryptoApiTester.RunProviderFactoryFileTest();
+
+        cryptoApiTester.RunProviderFactoryStringTest();
+
+        cryptoApiTester.RunProviderFactoryBufferTest();
+
+        cryptoApiTester.RunProviderFactoryBytesTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunEncryptDecryptFileTestNonBlocking();
+
+        cryptoApiTester.RunEncryptDecryptStringTestNonBlocking();
+
+        cryptoApiTester.RunEncryptDecryptBufferTestNonBlocking();
+
+        cryptoApiTester.RunEncryptDecryptBytesTestNonBlocking();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderAllAlgorithmsTest();
+
+        cryptoApiTester.RunCryptoPPProviderAllAlgorithmsTest();
+
+        cryptoApiTester.RunBotanProviderAllAlgorithmsTest();
+
+        cryptoApiTester.RunOpenSslProviderAllAlgorithmsTest();
+#endif
+
+        cryptoApiTester.RunLibgcryptProviderAllAlgorithmsTest();
+
+#if 0
+        cryptoApiTester.RunEncodingUtilsTest();
+
+        cryptoApiTester.RunAesConfigurationDemoTest();  // Uzun surdu
+
+        cryptoApiTester.RunPaddingUtilsTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunEncryptHexBase64CompositionTest();
+
+        cryptoApiTester.RunEncryptFileHexBase64CompositionTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderHashTest();
+
+        cryptoApiTester.RunCryptoPPProviderHashTest();
+
+        cryptoApiTester.RunBotanProviderHashTest();
+
+        cryptoApiTester.RunOpenSslProviderHashTest();
+
+        cryptoApiTester.RunLibgcryptProviderHashTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunHashAlgorithmsTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunHashFileTest();
+
+        cryptoApiTester.RunHashStringTest();
+
+        cryptoApiTester.RunHashBufferTest();
+
+        cryptoApiTester.RunHashBytesTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunProviderFactoryHashTest();
+
+        cryptoApiTester.RunProviderFactoryHashFileTest();
+
+        cryptoApiTester.RunProviderFactoryHashStringTest();
+
+        cryptoApiTester.RunProviderFactoryHashBufferTest();
+
+        cryptoApiTester.RunProviderFactoryHashBytesTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunHashHexBase64CompositionTest();
+
+        cryptoApiTester.RunHashFileHexBase64CompositionTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunHashFileTestNonBlocking();
+
+        cryptoApiTester.RunHashStringTestNonBlocking();
+
+        cryptoApiTester.RunHashBufferTestNonBlocking();
+
+        cryptoApiTester.RunHashBytesTestNonBlocking();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderSignatureTest();
+
+        cryptoApiTester.RunCryptoPPProviderSignatureTest();
+
+        cryptoApiTester.RunBotanProviderSignatureTest();        // Uzun surdu
+
+        cryptoApiTester.RunOpenSslProviderSignatureTest();
+
+        cryptoApiTester.RunLibgcryptProviderSignatureTest();
+
+        cryptoApiTester.RunSignatureAlgorithmsTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunMicrosoftProviderKeyAgreementTest();
+
+        cryptoApiTester.RunCryptoPPProviderKeyAgreementTest();
+
+        cryptoApiTester.RunBotanProviderKeyAgreementTest();
+
+        cryptoApiTester.RunOpenSslProviderKeyAgreementTest();
+
+        cryptoApiTester.RunLibgcryptProviderKeyAgreementTest();
+
+        cryptoApiTester.RunKeyAgreementAlgorithmsTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunAESTests();  // Uzun surdu
+#endif
+
+#if 0
+        cryptoApiTester.RunSharedInstanceTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunRandomAlgorithmsTest();
+#endif
+
+#if 1
+        cryptoApiTester.RunPgpKeyGenerationTest();
+
+        cryptoApiTester.RunPgpEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpSignVerifyTest();
+
+        cryptoApiTester.RunPgpClearSignTest();
+
+        cryptoApiTester.RunPgpArmorTest();
+
+        cryptoApiTester.RunPgpEncryptAndSignTest();
+
+        cryptoApiTester.RunPgpListPacketsTest();
+
+        cryptoApiTester.RunPgpWrapperListPacketsTest();
+
+        cryptoApiTester.RunPgpWrapperKeyserverTest();
+
+        cryptoApiTester.RunPgpAliceBobTest();
+
+        cryptoApiTester.RunPgpFileEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpFileSignVerifyTest();
+
+        cryptoApiTester.RunPgpEccFileStreamingTest();
+
+        // TODO: Investigate local gpg-agent socket creation failure in the two GnuPG import tests
+        // below. GnuPG reports the public key as imported, then exits with rc=2 because the agent
+        // cannot bind its socket under AppData\Local\gnupg ("No such file or directory").
+        cryptoApiTester.RunPgpGnuPgInteropTest();
+
+        cryptoApiTester.RunPgpKeyExpirationTest();
+
+        cryptoApiTester.RunPgpGnuPgRevocationInteropTest();
+
+        cryptoApiTester.RunPgpMultiRecipientEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpMixedRecipientEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpMultiRecipientFileEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpGnuPgMultiRecipientInteropTest();
+
+        cryptoApiTester.RunPgpGnuPgMixedAlgorithmRecipientInteropTest();
+
+        cryptoApiTester.RunPgpEd25519KeyGenerationTest();
+
+        cryptoApiTester.RunPgpEd25519EncryptDecryptTest();
+
+        cryptoApiTester.RunPgpEd25519SignVerifyTest();
+
+        cryptoApiTester.RunPgpEd25519ClearSignTest();
+
+        cryptoApiTester.RunPgpGnuPgEd25519InteropTest();
+
+        cryptoApiTester.RunPgpEd25519KeyExpirationTest();
+
+        cryptoApiTester.RunPgpGnuPgEd25519RevocationInteropTest();
+
+        cryptoApiTester.RunPgpEncryptFileCompressedZipTest();
+
+        cryptoApiTester.RunPgpEncryptFileCompressedZlibTest();
+
+        cryptoApiTester.RunPgpEncryptFileCompressedEmptyFileTest();
+
+        cryptoApiTester.RunPgpEncryptFileCompressedLargeFileTest();
+
+        cryptoApiTester.RunPgpEncryptFileCompressedCancellationTest();
+
+        cryptoApiTester.RunPgpEncryptFileCompressedCorruptionTest();
+
+        cryptoApiTester.RunPgpGnuPgBzip2InteropTest();
+
+        cryptoApiTester.RunPgpGnuPgBzip2DecryptBufferInteropTest();
+
+        cryptoApiTester.RunPgpGnuPgPartialBodyLengthInteropTest();
+
+        cryptoApiTester.RunPgpInspectionEncryptedMessageTest();
+
+        cryptoApiTester.RunPgpInspectionMultiRecipientTest();
+
+        cryptoApiTester.RunPgpInspectionSignatureTest();
+
+        cryptoApiTester.RunPgpGnuPgInspectionInteropTest();
+#endif
+
+#if 0
+        cryptoApiTester.RunPgpWrapperAvailabilityTest();
+
+        cryptoApiTester.RunPgpWrapperKeyGenerationTest();
+
+        cryptoApiTester.RunPgpWrapperEncryptDecryptTest();  // FAILED, PASSED
+
+        cryptoApiTester.RunPgpWrapperSignVerifyTest();
+
+        cryptoApiTester.RunPgpWrapperClearSignTest();
+
+        cryptoApiTester.RunPgpWrapperAliceBobTest();
+
+        cryptoApiTester.RunPgpWrapperFileEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpWrapperFileSignVerifyTest();
+
+        cryptoApiTester.RunPgpWrapperKeyExpirationTest();
+
+        cryptoApiTester.RunPgpWrapperKeyRevocationTest();
+
+        cryptoApiTester.RunPgpWrapperMultiRecipientEncryptTest();
+
+        cryptoApiTester.RunPgpWrapperEccKeyGenerationTest();
+
+        cryptoApiTester.RunPgpWrapperSymmetricEncryptDecryptTest();
+
+        cryptoApiTester.RunPgpWrapperKeyringListDeleteTest();
+
+        cryptoApiTester.RunPgpWrapperCompressionAlgorithmTest();
+
+        cryptoApiTester.RunPgpWrapperInspectionEncryptedMessageTest();
+
+        cryptoApiTester.RunPgpWrapperInspectionMultiRecipientTest();
+
+        cryptoApiTester.RunPgpWrapperInspectionSymmetricTest();
+
+        cryptoApiTester.RunPgpWrapperInspectionSignatureTest();
+#endif
+
+#if 1
+        // Closes 3 previously-zero-coverage interface methods flagged by the 2026-09-22 runner
+        // parity audit (see memory project_runner_parity_audit_findings.md): IPgpEngine::
+        // GetPeerKeyId, IPgpEngineWrapper::GetPeerKeyId, and both IPgpEngineWrapper::
+        // EncryptStringArmoredMultiRecipient overloads. Kept in its own always-on block
+        // (independent of the surrounding #if 0 PGP-wrapper block above) so these run regardless
+        // of that block's own on/off state. Same tests AppBuilder/Main.cpp now also calls.
+        cryptoApiTester.RunPgpGetPeerKeyIdTest();
+
+        cryptoApiTester.RunPgpWrapperGetPeerKeyIdTest();
+
+        cryptoApiTester.RunPgpWrapperMultiRecipientEncryptStringArmoredTest();
+#endif
+
+#if 1
+        // New capability (4a: multi-UID/multi-subkey -- gpg --edit-key parity), native
+        // (CPgpEngine) side -- same parity block as AppBuilder/DllRunner's own Main.cpp.
+        cryptoApiTester.RunPgpNativeMultiUidTest();
+
+        cryptoApiTester.RunPgpNativeMultiSubkeyTest();
+
+        cryptoApiTester.RunPgpNativeSetKeyExpirationTest();
+
+        cryptoApiTester.RunPgpNativePeerMultiUidSubkeyImportTest();
+
+        cryptoApiTester.RunPgpGnuPgMultiUidMultiSubkeyInteropTest();
+
+        cryptoApiTester.RunPgpGnuPgChangePasswordInteropTest();
+
+        // 4a takip: real Ed25519 sign-subkey (not X25519) + sign-subkey actually preferred by
+        // SignBuffer/ClearSignString/EncryptAndSignBuffer over the master key, native side only.
+        cryptoApiTester.RunPgpNativeSignSubkeyTest();
+
+        // Small independent PGP gaps (sdk-known-limitations.md).
+        cryptoApiTester.RunPgpSymmetricCipherPreferenceTest();
+        cryptoApiTester.RunPgpRevocationReasonReadTest();
+        cryptoApiTester.RunPgpExtractClearSignedTextTest();
+#endif
+
+#if 1
+        // 4a, WRAPPER (CPgpEngineWrapper, real gpg.exe subprocess) side -- same parity block as
+        // AppBuilder/DllRunner's own Main.cpp.
+        cryptoApiTester.RunPgpWrapperQuickAddUidTest();
+
+        cryptoApiTester.RunPgpWrapperQuickRevokeUidTest();
+
+        cryptoApiTester.RunPgpWrapperQuickSetPrimaryUidTest();
+
+        cryptoApiTester.RunPgpWrapperQuickAddKeyTest();
+
+        cryptoApiTester.RunPgpWrapperQuickSetExpireTest();
+
+        cryptoApiTester.RunPgpWrapperChangePasswordTest();
+
+        cryptoApiTester.RunPgpWrapperSetKeyDisabledTest();
+#endif
+
+#if 1
+        // Native Certificate/CMS/Timestamp test parity with AppBuilder/Main.cpp -- LibRunner had
+        // gained script demos for these classes (see project_certificate_script_demos_and_retry_fix_done
+        // memory) but never the native CCryptoApiTester tests themselves, a gap the 2026-09-26
+        // ranked-list work's own general parity principle flagged. Same 23 calls, same order, as
+        // AppBuilder/Main.cpp's own block.
+        cryptoApiTester.RunCertificateSelfSignedTest();
+
+        cryptoApiTester.RunCertificateDerPemRoundtripTest();
+
+        cryptoApiTester.RunCertificatePfxImportExportTest();
+
+        cryptoApiTester.RunCertificateCsrGenerationTest();
+
+        cryptoApiTester.RunCertificateCsrDerPemRoundtripTest();
+
+        cryptoApiTester.RunCertificateIssueFromRequestTest();
+
+        cryptoApiTester.RunCertificateChainValidTest();
+
+        cryptoApiTester.RunCertificateChainUntrustedRootTest();
+
+        cryptoApiTester.RunCertificateChainExpiredTest();
+
+        cryptoApiTester.RunCertificateChainRevokedTest();
+
+        cryptoApiTester.RunCertificateCrlCheckGoodTest();
+
+        cryptoApiTester.RunCertificateCrlCheckRevokedTest();
+
+        cryptoApiTester.RunCertificateCrlCheckStaleTest();
+
+        cryptoApiTester.RunCertificateCrlCheckWrongIssuerRejectionTest();
+
+        cryptoApiTester.RunCertificateChainCrypt32CdpFetchRevokedTest();
+
+        cryptoApiTester.RunCertificateStoreMemoryFindTest();
+
+        cryptoApiTester.RunCertificateStoreFindByFilterTest();
+
+        cryptoApiTester.RunCmsSignVerifyDetachedTest();
+
+        cryptoApiTester.RunCmsTamperedDataRejectionTest();
+
+        cryptoApiTester.RunCmsUntrustedSignerRejectionTest();
+
+        cryptoApiTester.RunCmsSigningCertificateV2AttributeTest();
+
+        cryptoApiTester.RunCmsVerifyDetachedSigningCertMismatchTest();
+
+        cryptoApiTester.RunTimestampRequestResponseRoundtripTest();
+
+        cryptoApiTester.RunTimestampVerifyTest();
+
+        cryptoApiTester.RunTimestampTamperedDigestRejectionTest();
+#endif
+
+#if 1
+        // SSH (CSshManager, libssh2-backed, Plan.md §27 v1 scope).
+        cryptoApiTester.RunSshApiStateTest();
+
+        cryptoApiTester.RunSshConnectInvalidHostTest();
+
+        cryptoApiTester.RunSshLocalhostInteropTest();
+#endif
+    }
+    catch (...)
+    {
+    }
+
     return true;
 }
 // -----------------------------------------------------------------------------
