@@ -4,16 +4,16 @@
     </PropertyGroup>
     <ItemGroup>
         <Projects Include="..\AppBuilder\AppBuilder.cbproj">
-            <Dependencies/>
+            <Dependencies>..\CryptoPPBuilder\CryptoPPBuilder.cbproj;..\OpenSslBuilder\OpenSslBuilder.cbproj;..\Libssh2Builder\Libssh2Builder.cbproj;..\Lua547Builder\Lua547Builder.cbproj;..\LuaSolBuilder\LuaSolBuilder.cbproj;..\LuaBridgeLegacyBuilder\LuaBridgeLegacyBuilder.cbproj;..\ChaiScriptBuilder\ChaiScriptBuilder.cbproj;..\PythonScriptBuilder\PythonScriptBuilder.cbproj</Dependencies>
         </Projects>
         <Projects Include="..\AppRunner\AppRunner.cbproj">
-            <Dependencies/>
+            <Dependencies>..\AppBuilder\AppBuilder.cbproj;..\DllRunner\DllRunner.cbproj;..\LibRunner\LibRunner.cbproj</Dependencies>
         </Projects>
         <Projects Include="..\DllBuilder\DllBuilder.cbproj">
-            <Dependencies/>
+            <Dependencies>..\CryptoPPBuilder\CryptoPPBuilder.cbproj;..\OpenSslBuilder\OpenSslBuilder.cbproj;..\Libssh2Builder\Libssh2Builder.cbproj</Dependencies>
         </Projects>
         <Projects Include="..\DllRunner\DllRunner.cbproj">
-            <Dependencies/>
+            <Dependencies>..\DllBuilder\DllBuilder.cbproj;..\Lua547Builder\Lua547Builder.cbproj;..\LuaSolBuilderDll\LuaSolBuilderDll.cbproj;..\LuaBridgeLegacyBuilderDll\LuaBridgeLegacyBuilderDll.cbproj;..\ChaiScriptBuilderDll\ChaiScriptBuilderDll.cbproj;..\PythonScriptBuilderDll\PythonScriptBuilderDll.cbproj</Dependencies>
         </Projects>
         <Projects Include="..\OpenSslBuilder\OpenSslBuilder.cbproj">
             <Dependencies/>
@@ -65,6 +65,13 @@
             <Default.Personality/>
         </BorlandProject>
     </ProjectExtensions>
+    <!-- Bu Import, asagidaki ozel Make/Build/Clean target tanimlarindan ONCE gelmek ZORUNDA.
+         CodeGear.Group.Targets kendi Make/Build/Clean target'larini tanimliyor; MSBuild'de ayni
+         isimli bir target birden fazla tanimlanirsa belgede EN SON gorunen tanim kazanir. Import
+         sonda olursa, Faz D'de bagimlilik sirasiyla yazilmis ozel Make target'imizin (asagida)
+         uzerine CodeGear'in jenerik (ve bizim icin yanlis sirali) Make target'i sessizce yazar -
+         tam da bu yuzden Faz D'nin duzeltmesi hic calismiyordu. -->
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
     <Target Name="AppBuilder">
         <MSBuild Projects="..\AppBuilder\AppBuilder.cbproj"/>
     </Target>
@@ -243,5 +250,10 @@
     <Target Name="Make">
         <CallTarget Targets="OpenSslBuilder:Make;CryptoPPBuilder:Make;Libssh2Builder:Make;LibBuilder:Make;Lua547Builder:Make;LuaSolBuilder:Make;LuaBridgeLegacyBuilder:Make;ChaiScriptBuilder:Make;PythonScriptBuilder:Make;LuaSolBuilderDll:Make;LuaBridgeLegacyBuilderDll:Make;ChaiScriptBuilderDll:Make;PythonScriptBuilderDll:Make;DllBuilder:Make;LibRunner:Make;DllRunner:Make;AppBuilder:Make;AppRunner:Make"/>
     </Target>
-    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+    <!-- ClearAll.bat/ClearAllBuildJunk.bat'in varsayilan olarak koruduğu 5 yavaş
+         bagimlilik-wrapper projesini, tam temizlik sonrasi uygulamalari beklemeden
+         tek basina yeniden derlemek icin. -->
+    <Target Name="Dependencies">
+        <CallTarget Targets="OpenSslBuilder:Make;CryptoPPBuilder:Make;Libssh2Builder:Make;Lua547Builder:Make;LuaSolBuilder:Make"/>
+    </Target>
 </Project>

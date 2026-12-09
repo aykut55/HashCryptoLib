@@ -7,11 +7,14 @@ echo.
 echo   0. All.groupproj - Win64 Debug and Release
 echo   1. All.groupproj - Win64 Debug
 echo   2. All.groupproj - Win64 Release
+echo   3. Dependencies only (OpenSslBuilder, CryptoPPBuilder, Libssh2Builder, Lua547Builder, LuaSolBuilder) - Win64 Debug and Release
+echo   4. Dependencies only - Win64 Debug
+echo   5. Dependencies only - Win64 Release
 echo   Q. Quit
 echo.
-choice /c 012Q /n /m "Select an option: "
+choice /c 012345Q /n /m "Select an option: "
 set /a "selection=%errorlevel%-1" >nul
-if "%selection%"=="3" exit /b 0
+if "%selection%"=="6" exit /b 0
 if "%selection%"=="-1" exit /b 1
 if "%selection%"=="254" exit /b 1
 
@@ -79,9 +82,12 @@ if exist "%buildDashboardState%" (
 )
 
 set "buildFailed=0"
-if "%selection%"=="0" for %%C in (Debug Release) do call :build %%C Win64
-if "%selection%"=="1" call :build Debug Win64
-if "%selection%"=="2" call :build Release Win64
+if "%selection%"=="0" for %%C in (Debug Release) do call :build %%C Win64 Make
+if "%selection%"=="1" call :build Debug Win64 Make
+if "%selection%"=="2" call :build Release Win64 Make
+if "%selection%"=="3" for %%C in (Debug Release) do call :build %%C Win64 Dependencies
+if "%selection%"=="4" call :build Debug Win64 Dependencies
+if "%selection%"=="5" call :build Release Win64 Dependencies
 echo.
 echo Build summary
 >>"%buildLog%" echo.
@@ -95,11 +101,11 @@ exit /b %buildFailed%
 
 :build
 echo.
-echo Building All.groupproj [%~2 %~1]
+echo Building All.groupproj [%~2 %~1] (%~3)
 if defined buildDashboardState >>"%buildDashboardState%" echo %~2 %~1 RUNNING %TIME%
 >>"%buildLog%" echo.
->>"%buildLog%" echo === All.groupproj [%~2 %~1] ===
-"%msbuild%" "%solution%" /m:1 /nr:false /t:Make "/p:Config=%~1" "/p:Platform=%~2" /nologo /v:minimal /fl "/flp:LogFile=%buildLog%;Append;Verbosity=normal;Encoding=UTF-8"
+>>"%buildLog%" echo === All.groupproj [%~2 %~1] (%~3) ===
+"%msbuild%" "%solution%" /m:1 /nr:false /t:%~3 "/p:Config=%~1" "/p:Platform=%~2" /nologo /v:minimal /fl "/flp:LogFile=%buildLog%;Append;Verbosity=normal;Encoding=UTF-8"
 set "buildExit=%errorlevel%"
 if "%buildExit%"=="0" (
     set "result_%~2_%~1=PASS"
