@@ -667,10 +667,12 @@ static bool RunCryptoApiTesterSuiteTest(void)
 
     printf("CRYPTOAPITESTER OK: CCryptoApiTester::Run() executed (environment/version printout above)\n");
 
+    // Not: MSVC'nin kendi runAllTests()'inde Run() envanterin KENDI ilk satiri -- burada yukarida
+    // zaten bir kez cagrilip sonucu kontrol edildigi icin (result degiskeni), ikinci bir Run()
+    // cagrisi (tekrar) BURAYA eklenmedi -- MSVC ile toplam RunXxx cagri sayisini (grep -c) ayni
+    // tutmak icin kasitli.
     try
     {
-
-        cryptoApiTester.Run();
 
 #if 0
         cryptoApiTester.RunEncryptDecryptFileTest();

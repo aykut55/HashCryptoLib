@@ -161,6 +161,14 @@ int runTestsViaCryptoApiTester()
 
     cryptoApiTester.RunCryptoPPProviderEncryptDecryptBytesTest();
 
+    cryptoApiTester.RunBotanProviderEncryptDecryptFileTest();
+
+    cryptoApiTester.RunBotanProviderEncryptDecryptStringTest();
+
+    cryptoApiTester.RunBotanProviderEncryptDecryptBufferTest();
+
+    cryptoApiTester.RunBotanProviderEncryptDecryptBytesTest();
+
     cryptoApiTester.RunOpenSslProviderEncryptDecryptFileTest();
 
     cryptoApiTester.RunOpenSslProviderEncryptDecryptStringTest();
@@ -183,6 +191,8 @@ int runTestsViaCryptoApiTester()
 
     cryptoApiTester.RunCryptoPPProviderAsymmetricTest();
 
+    cryptoApiTester.RunBotanProviderAsymmetricTest();
+
     cryptoApiTester.RunOpenSslProviderAsymmetricTest();
 
     cryptoApiTester.RunLibgcryptProviderAsymmetricTest();
@@ -192,6 +202,8 @@ int runTestsViaCryptoApiTester()
     cryptoApiTester.RunMicrosoftProviderLegacyTest();
 
     cryptoApiTester.RunCryptoPPProviderLegacyTest();
+
+    cryptoApiTester.RunBotanProviderLegacyTest();
 
     cryptoApiTester.RunOpenSslProviderLegacyTest();
 
@@ -241,6 +253,8 @@ int runTestsViaCryptoApiTester()
 
     cryptoApiTester.RunCryptoPPProviderAllAlgorithmsTest();
 
+    cryptoApiTester.RunBotanProviderAllAlgorithmsTest();
+
     cryptoApiTester.RunOpenSslProviderAllAlgorithmsTest();
 #endif
 
@@ -264,6 +278,8 @@ int runTestsViaCryptoApiTester()
     cryptoApiTester.RunMicrosoftProviderHashTest();
 
     cryptoApiTester.RunCryptoPPProviderHashTest();
+
+    cryptoApiTester.RunBotanProviderHashTest();
 
     cryptoApiTester.RunOpenSslProviderHashTest();
 
@@ -317,6 +333,8 @@ int runTestsViaCryptoApiTester()
 
     cryptoApiTester.RunCryptoPPProviderSignatureTest();
 
+    cryptoApiTester.RunBotanProviderSignatureTest();        // Uzun surdu
+
     cryptoApiTester.RunOpenSslProviderSignatureTest();
 
     cryptoApiTester.RunLibgcryptProviderSignatureTest();
@@ -328,6 +346,8 @@ int runTestsViaCryptoApiTester()
     cryptoApiTester.RunMicrosoftProviderKeyAgreementTest();
 
     cryptoApiTester.RunCryptoPPProviderKeyAgreementTest();
+
+    cryptoApiTester.RunBotanProviderKeyAgreementTest();
 
     cryptoApiTester.RunOpenSslProviderKeyAgreementTest();
 

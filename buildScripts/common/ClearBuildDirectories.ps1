@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Proje çıktılarını temizler ve varsayılan olarak üçüncü taraf derlemelerini korur.
 
